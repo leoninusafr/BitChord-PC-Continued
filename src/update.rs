@@ -80,6 +80,13 @@ fn bundle_of(exe: &Path) -> Option<&Path> {
     exe.ancestors().nth(3).filter(|a| a.extension().is_some_and(|x| x == "app"))
 }
 
+/// Whether the running exe lives under Program Files (requires admin UAC for writes).
+fn in_program_files() -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    std::env::var_os("ProgramFiles").map(PathBuf::from).is_some_and(|p| exe.starts_with(p))
+        || std::env::var_os("ProgramFiles(x86)").map(PathBuf::from).is_some_and(|p| exe.starts_with(p))
+}
+
 /// The release asset this copy updates from.
 fn asset_name(version: &str) -> String {
     let portable = portable_dir().is_some();
@@ -98,7 +105,7 @@ fn asset_name(version: &str) -> String {
     let suffix = if cfg!(target_arch = "aarch64") { "-arm64" } else { "" };
     if portable {
         format!("bitchord-v{version}{suffix}-portable.zip")
-    } else if installed() {
+    } else if installed() && in_program_files() {
         format!("bitchord-setup-{version}{suffix}.exe")
     } else {
         "bitchord.exe".to_owned()
@@ -352,7 +359,7 @@ impl Updater {
 
     #[cfg(windows)]
     fn run_installer(&self, installer: &Path, exe: &Path, relaunch: bool) {
-        if portable_dir().is_some() || !installed() {
+        if portable_dir().is_some() || !(installed() && in_program_files()) {
             return swap_exe(installer, exe, relaunch);
         }
         let is_nsis = exe.parent().is_some_and(|d| d.join("uninstall.exe").exists());
