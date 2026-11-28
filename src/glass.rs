@@ -153,21 +153,14 @@ impl GlassStyle {
 }
 
 const VERTEX: &str = r#"
-OUT vec2 v_px;
-uniform vec4 u_rect;      // x0, y0, x1, y1 in bottom-left GL framebuffer pixels
-uniform vec2 u_screen;    // framebuffer size in pixels
-
 void main() {
-  // 2 triangles covering u_rect
+  // 2 triangles filling egui_glow's viewport
   int idx = gl_VertexID;
   vec2 c = vec2(
     (idx == 1 || idx == 2 || idx == 4) ? 1.0 : 0.0,
     (idx == 2 || idx == 3 || idx == 5) ? 1.0 : 0.0
   );
-  vec2 px = mix(u_rect.xy, u_rect.zw, c);
-  v_px = px;
-  vec2 ndc = (px / u_screen) * 2.0 - 1.0;
-  gl_Position = vec4(ndc, 0.0, 1.0);
+  gl_Position = vec4(c * 2.0 - 1.0, 0.0, 1.0);
 }
 "#;
 
@@ -191,7 +184,6 @@ uniform float u_bright;
 uniform vec4 u_tint;       // rgb, alpha
 uniform float u_dark;      // 1.0 dark mode, 0.0 light mode
 
-IN vec2 v_px;
 #if NEW_SHADER_INTERFACE
 out vec4 frag_color;
 #define FRAG frag_color
@@ -262,9 +254,10 @@ vec3 sample_blur(vec2 px, float radius) {
 }
 
 void main() {
+  vec2 frag_px = gl_FragCoord.xy;
   vec2 center = (u_rect.xy + u_rect.zw) * 0.5;
   vec2 half_sz = max((u_rect.zw - u_rect.xy) * 0.5, vec2(1.0));
-  vec2 p = v_px - center;
+  vec2 p = frag_px - center;
 
   float r = min(u_radius, min(half_sz.x, half_sz.y));
   vec3 sdf = (r > 0.5)
@@ -293,11 +286,11 @@ void main() {
 
   vec3 c;
   if (abs(shift * disp) > 0.25 && r > 0.5) {
-    c.r = sample_blur(v_px + n * shift * (1.0 + disp), blur).r;
-    c.g = sample_blur(v_px + n * shift, blur).g;
-    c.b = sample_blur(v_px + n * shift * (1.0 - disp), blur).b;
+    c.r = sample_blur(frag_px + n * shift * (1.0 + disp), blur).r;
+    c.g = sample_blur(frag_px + n * shift, blur).g;
+    c.b = sample_blur(frag_px + n * shift * (1.0 - disp), blur).b;
   } else {
-    c = sample_blur(v_px + n * shift, blur);
+    c = sample_blur(frag_px + n * shift, blur);
   }
 
   c = vibrance(c, u_sat);
