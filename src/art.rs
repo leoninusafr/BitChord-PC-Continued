@@ -73,27 +73,58 @@ fn box_blur(src: &[[f32; 3]], n: usize, r: usize) -> Vec<[f32; 3]> {
     pass(&pass(src, true), false)
 }
 
-/// The most vivid colour (falling back to the average for greyscale covers).
+/// The dominant vivid colour, using hue-bucketed voting so greyscale/B&W covers
+/// never latch onto a single stray JPEG noise pixel and turn pink.
 fn palette(img: &image::RgbImage) -> Color32 {
-    let (mut sum, mut n) = ([0.0f32; 3], 0.0f32);
-    let mut best = (0.0f32, [200.0, 60.0, 80.0]);
+    const BUCKETS: usize = 24;
+    let mut weight = [0.0f32; BUCKETS];
+    let mut sum_rgb = [[0.0f32; 3]; BUCKETS];
+    let mut total_chroma = 0.0f32;
+    let mut n = 0.0f32;
+
     for p in img.pixels() {
-        let rgb = [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0];
-        for c in 0..3 {
-            sum[c] += rgb[c];
-        }
+        let r = p[0] as f32 / 255.0;
+        let g = p[1] as f32 / 255.0;
+        let b = p[2] as f32 / 255.0;
         n += 1.0;
-        let (max, min) = (rgb[0].max(rgb[1]).max(rgb[2]), rgb[0].min(rgb[1]).min(rgb[2]));
-        let sat = if max > 0.0 { (max - min) / max } else { 0.0 };
-        // Favour saturated, mid-to-bright pixels.
-        let score = sat * sat * (1.0 - (max - 0.75).abs());
-        if score > best.0 {
-            best = (score, [rgb[0] * 255.0, rgb[1] * 255.0, rgb[2] * 255.0]);
+
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        let delta = max - min;
+        let sat = if max > 0.0 { delta / max } else { 0.0 };
+
+        // Ignore very dark or near-grey pixels when voting for chromatic hue.
+        if sat < 0.22 || max < 0.18 || delta < 0.06 {
+            continue;
         }
+        let hue = if (max - r).abs() < 1e-6 {
+            ((g - b) / delta).rem_euclid(6.0)
+        } else if (max - g).abs() < 1e-6 {
+            (b - r) / delta + 2.0
+        } else {
+            (r - g) / delta + 4.0
+        };
+        let bucket = ((hue / 6.0) * BUCKETS as f32).floor() as usize % BUCKETS;
+        let w = sat * sat * max;
+        weight[bucket] += w;
+        sum_rgb[bucket][0] += r * w;
+        sum_rgb[bucket][1] += g * w;
+        sum_rgb[bucket][2] += b * w;
+        total_chroma += w;
     }
-    let avg = [sum[0] / n * 255.0, sum[1] / n * 255.0, sum[2] / n * 255.0];
-    let accent = if best.0 > 0.05 { best.1 } else { avg };
-    lift(accent)
+
+    // Less than ~2.5% weighted chromatic presence -> true greyscale / B&W cover.
+    if total_chroma <= (n * 0.025).max(1.0) {
+        return Color32::from_rgb(218, 222, 232);
+    }
+
+    let best = (0..BUCKETS).max_by(|&a, &b| weight[a].total_cmp(&weight[b])).unwrap_or(0);
+    let bw = weight[best].max(1e-5);
+    lift([
+        (sum_rgb[best][0] / bw) * 255.0,
+        (sum_rgb[best][1] / bw) * 255.0,
+        (sum_rgb[best][2] / bw) * 255.0,
+    ])
 }
 
 /// Raise brightness so the colour reads on a dark UI.

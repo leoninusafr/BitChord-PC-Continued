@@ -300,14 +300,22 @@ pub fn pill(ui: &mut Ui, label: &str, glyph: Option<char>, primary: bool) -> Res
     let icon_w = if glyph.is_some() { 24.0 } else { 0.0 };
     let (rect, resp) = ui.allocate_exact_size(vec2(text.size().x + icon_w + 36.0, 38.0), Sense::click());
     let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
+    let pressed = resp.is_pointer_button_down_on();
+    let h = crate::glass::spring_val(ui.ctx(), resp.id.with("h"), if resp.hovered() { 1.0 } else { 0.0 }, crate::glass::Tuning::SNAP);
+    let press = crate::glass::spring_val(ui.ctx(), resp.id.with("p"), if pressed { 1.0 } else { 0.0 }, crate::glass::Tuning::PRESS);
+    let r = rect.shrink(1.2 * press);
     let (fill, fg) = if primary {
         if theme::light() { (theme::lerp_color(theme::text(), Color32::BLACK, h), Color32::WHITE) } else { (theme::lerp_color(Color32::from_gray(240), Color32::WHITE, h), Color32::from_gray(12)) }
     } else {
         (theme::glass(0.10 + 0.08 * h), theme::text())
     };
-    let r = rect.shrink(if resp.is_pointer_button_down_on() { 1.0 } else { 0.0 });
-    ui.painter().rect_filled(r, 19.0, fill);
+    if !primary && crate::glass::paint_glass(ui, r, crate::glass::GlassStyle::button(!theme::light(), 19.0, resp.hovered(), pressed)) {
+        if h > 0.01 {
+            ui.painter().rect_filled(r, 19.0, theme::glass(0.06 * h));
+        }
+    } else {
+        ui.painter().rect_filled(r, 19.0, fill);
+    }
     let mut x = r.left() + 18.0;
     if let Some(g) = glyph {
         icon_at(ui, pos2(x + 8.0, r.center().y), g, 17.0, fg);

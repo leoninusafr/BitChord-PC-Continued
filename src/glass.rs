@@ -40,26 +40,26 @@ impl GlassStyle {
             Self {
                 radius: 0.0,
                 blur: 14.0,
-                tint: [0.06, 0.07, 0.09, 0.52],
-                refraction: 10.0,
-                dispersion: 0.08,
-                rim: 0.22,
+                tint: [0.06, 0.07, 0.09, 0.34],
+                refraction: 14.0,
+                dispersion: 0.14,
+                rim: 0.34,
                 dark_edge: 0.14,
-                saturation: 1.25,
+                saturation: 1.35,
                 face_lo: 0.02,
-                face_hi: 0.90,
+                face_hi: 0.94,
                 brightness: 0.0,
             }
         } else {
             Self {
                 radius: 0.0,
                 blur: 14.0,
-                tint: [0.95, 0.96, 0.98, 0.62],
-                refraction: 10.0,
-                dispersion: 0.08,
-                rim: 0.35,
+                tint: [0.96, 0.97, 0.99, 0.48],
+                refraction: 14.0,
+                dispersion: 0.12,
+                rim: 0.48,
                 dark_edge: 0.06,
-                saturation: 1.15,
+                saturation: 1.20,
                 face_lo: 0.08,
                 face_hi: 0.98,
                 brightness: 0.0,
@@ -71,25 +71,25 @@ impl GlassStyle {
         if dark {
             Self {
                 radius: 17.0,
-                blur: 10.0,
-                tint: [0.11, 0.12, 0.15, if focused { 0.44 } else { 0.36 }],
-                refraction: 13.0,
-                dispersion: 0.16,
-                rim: if focused { 0.55 } else { 0.34 },
+                blur: 9.0,
+                tint: [0.10, 0.11, 0.14, if focused { 0.32 } else { 0.24 }],
+                refraction: 16.0,
+                dispersion: 0.20,
+                rim: if focused { 0.65 } else { 0.42 },
                 dark_edge: 0.18,
-                saturation: 1.35,
+                saturation: 1.40,
                 face_lo: 0.04,
-                face_hi: 0.94,
-                brightness: if focused { 0.04 } else { 0.0 },
+                face_hi: 0.96,
+                brightness: if focused { 0.05 } else { 0.0 },
             }
         } else {
             Self {
                 radius: 17.0,
-                blur: 10.0,
-                tint: [0.97, 0.98, 1.0, if focused { 0.65 } else { 0.55 }],
-                refraction: 12.0,
-                dispersion: 0.14,
-                rim: if focused { 0.72 } else { 0.45 },
+                blur: 9.0,
+                tint: [0.97, 0.98, 1.0, if focused { 0.56 } else { 0.44 }],
+                refraction: 15.0,
+                dispersion: 0.16,
+                rim: if focused { 0.78 } else { 0.52 },
                 dark_edge: 0.06,
                 saturation: 1.25,
                 face_lo: 0.10,
@@ -102,9 +102,52 @@ impl GlassStyle {
     pub fn panel(dark: bool, radius: f32) -> Self {
         let mut s = Self::bar(dark);
         s.radius = radius;
-        s.rim = if dark { 0.26 } else { 0.40 };
-        s.refraction = 11.0;
-        s.dispersion = 0.10;
+        s.rim = if dark { 0.44 } else { 0.54 };
+        s.refraction = 18.0;
+        s.dispersion = 0.18;
+        s.tint[3] = if dark { 0.30 } else { 0.46 };
+        s
+    }
+
+    /// Crystal-clear lifted lens thumb (used by switches and sliders).
+    pub fn thumb(dark: bool, radius: f32) -> Self {
+        if dark {
+            Self {
+                radius,
+                blur: 3.5,
+                tint: [0.88, 0.91, 0.98, 0.14],
+                refraction: 16.0,
+                dispersion: 0.28,
+                rim: 0.72,
+                dark_edge: 0.16,
+                saturation: 1.45,
+                face_lo: 0.06,
+                face_hi: 1.0,
+                brightness: 0.08,
+            }
+        } else {
+            Self {
+                radius,
+                blur: 3.5,
+                tint: [1.0, 1.0, 1.0, 0.22],
+                refraction: 15.0,
+                dispersion: 0.22,
+                rim: 0.85,
+                dark_edge: 0.08,
+                saturation: 1.30,
+                face_lo: 0.12,
+                face_hi: 1.0,
+                brightness: 0.06,
+            }
+        }
+    }
+
+    pub fn button(dark: bool, radius: f32, hovered: bool, pressed: bool) -> Self {
+        let mut s = Self::pill(dark, hovered);
+        s.radius = radius;
+        s.blur = 7.0;
+        s.refraction = if pressed { 18.0 } else { 14.0 };
+        s.brightness = if pressed { 0.09 } else if hovered { 0.04 } else { 0.0 };
         s
     }
 }
@@ -399,6 +442,10 @@ impl LiquidGlass {
         if rect.width() < 4.0 || rect.height() < 4.0 {
             return;
         }
+        painter.add(self.shape(rect, style, dark));
+    }
+
+    pub fn shape(&self, rect: egui::Rect, style: GlassStyle, dark: bool) -> egui::Shape {
         let state = self.gl.clone();
         let cb = eframe::egui_glow::CallbackFn::new(move |info, painter| {
             let mut guard = state.lock().unwrap();
@@ -473,7 +520,7 @@ impl LiquidGlass {
                 gl.draw_arrays(glow::TRIANGLES, 0, 6);
             }
         });
-        painter.add(egui::PaintCallback { rect, callback: Arc::new(cb) });
+        egui::Shape::Callback(egui::PaintCallback { rect, callback: Arc::new(cb) })
     }
 
     pub fn destroy(&self, gl: &glow::Context) {
@@ -486,3 +533,116 @@ impl LiquidGlass {
         }
     }
 }
+
+/// Damped spring tuning ported from `MasterKPG/rust-glass` (`animation.rs`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tuning {
+    pub response: f32,
+    pub damping: f32,
+}
+
+impl Tuning {
+    pub const fn new(response: f32, damping: f32) -> Self {
+        Self { response, damping }
+    }
+    pub const SNAP: Self = Self::new(0.22, 1.0);
+    pub const SMOOTH: Self = Self::new(0.38, 0.86);
+    pub const PRESS: Self = Self::new(0.36, 0.62);
+    #[allow(dead_code)]
+    pub const BOUNCY: Self = Self::new(0.48, 0.68);
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Spring {
+    pub value: f32,
+    pub velocity: f32,
+    started: bool,
+}
+
+impl Spring {
+    pub const PRECISION: f32 = 0.002;
+
+    pub fn new(value: f32) -> Self {
+        Self { value, velocity: 0.0, started: true }
+    }
+
+    /// Exact analytical damped oscillator step (frame-rate independent).
+    pub fn step(&mut self, target: f32, tuning: Tuning, dt: f32) -> bool {
+        if !self.started {
+            *self = Self::new(target);
+            return false;
+        }
+        let dt = dt.clamp(0.0, 0.05);
+        let w = std::f32::consts::TAU / tuning.response.max(0.01);
+        let z = tuning.damping.clamp(0.05, 1.0);
+        let x0 = self.value - target;
+        let v0 = self.velocity;
+
+        if x0.abs() < Self::PRECISION && v0.abs() < Self::PRECISION * w {
+            self.value = target;
+            self.velocity = 0.0;
+            return false;
+        }
+
+        let (x, v) = if z >= 0.9999 {
+            let e = (-w * dt).exp();
+            let c2 = v0 + w * x0;
+            ((x0 + c2 * dt) * e, (c2 - w * (x0 + c2 * dt)) * e)
+        } else {
+            let wd = w * (1.0 - z * z).sqrt();
+            let e = (-z * w * dt).exp();
+            let a = x0;
+            let b = (v0 + z * w * x0) / wd;
+            let (sin, cos) = (wd * dt).sin_cos();
+            let x = e * (a * cos + b * sin);
+            let v = e * ((b * wd - a * z * w) * cos - (a * wd + b * z * w) * sin);
+            (x, v)
+        };
+
+        self.value = target + x;
+        self.velocity = v;
+        if x.abs() < Self::PRECISION && v.abs() < Self::PRECISION * w {
+            self.value = target;
+            self.velocity = 0.0;
+            false
+        } else {
+            true
+        }
+    }
+}
+
+/// Step a spring stored in `egui` temporary memory and keep repainting until settled.
+pub fn spring_val(ctx: &egui::Context, id: impl std::hash::Hash + std::fmt::Debug, target: f32, tuning: Tuning) -> f32 {
+    let key = egui::Id::unique("rust_glass_spring").with(id);
+    let dt = ctx.input(|i| i.stable_dt);
+    let mut s = ctx.data(|d| d.get_temp::<Spring>(key)).unwrap_or_else(|| Spring::new(target));
+    if s.step(target, tuning, dt) {
+        ctx.request_repaint();
+    }
+    ctx.data_mut(|d| d.insert_temp(key, s));
+    s.value
+}
+
+fn frame_glass_id() -> egui::Id {
+    egui::Id::unique("rust_glass_frame_ctx")
+}
+
+/// Store the active `LiquidGlass` renderer for this frame (or `None` when disabled).
+pub fn set_frame_glass(ctx: &egui::Context, glass: Option<&LiquidGlass>) {
+    ctx.data_mut(|d| match glass {
+        Some(g) => {
+            d.insert_temp(frame_glass_id(), g.clone());
+        }
+        None => d.remove::<LiquidGlass>(frame_glass_id()),
+    });
+}
+
+/// Paint `LiquidGlass` into `rect` if enabled & available, returning `true` when painted.
+pub fn paint_glass(ui: &egui::Ui, rect: egui::Rect, style: GlassStyle) -> bool {
+    let Some(g) = ui.ctx().data(|d| d.get_temp::<LiquidGlass>(frame_glass_id())) else {
+        return false;
+    };
+    g.paint(ui.painter(), rect, style, !crate::theme::light());
+    true
+}
+

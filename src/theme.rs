@@ -59,12 +59,12 @@ pub fn bg() -> Color32 {
 
 /// Menus and popups.
 pub fn menu_fill() -> Color32 {
-    if light() { Color32::WHITE } else { Color32::from_rgb(38, 34, 42) }
+    if light() { Color32::WHITE } else { Color32::from_rgba_unmultiplied(24, 24, 28, 228) }
 }
 
 /// Dialogs and cards that float over the page.
 pub fn surface_fill() -> Color32 {
-    if light() { Color32::from_rgb(252, 251, 253) } else { Color32::from_rgb(28, 24, 32) }
+    if light() { Color32::from_rgb(252, 251, 253) } else { Color32::from_rgb(24, 24, 27) }
 }
 
 /// Theme preset multiplier for every glass surface (f32 bits; 1.0 by default).

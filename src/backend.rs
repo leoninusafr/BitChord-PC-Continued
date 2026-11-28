@@ -879,7 +879,7 @@ impl Backend {
         let api = &*self.api;
         let clean = clean_search_query(&query);
         let alt_q = (clean != query && !clean.is_empty()).then_some(clean.as_str());
-        let (t, t_clean, t_all, al, ar, pl) = tokio::join!(
+        let (t, t_clean, t_all, t_lyrics, al, ar, pl) = tokio::join!(
             ytm::search_songs(api, &query, me),
             async {
                 match alt_q {
@@ -888,13 +888,14 @@ impl Backend {
                 }
             },
             ytm::search_all(api, alt_q.unwrap_or(&query), me),
+            search_lyrics_songs(api, alt_q.unwrap_or(&query), me),
             ytm::search_cards(api, &query, ytm::Filter::Albums, me),
             ytm::search_cards(api, &query, ytm::Filter::Artists, me),
             ytm::search_cards(api, &query, ytm::Filter::Playlists, me),
         );
         let mut tracks = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        for group in [t, t_clean, t_all] {
+        for group in [t, t_clean, t_all, Ok(t_lyrics)] {
             if let Ok(list) = group {
                 for tr in list {
                     if !tr.music_video && seen.insert(tr.id.clone()) {
@@ -1823,6 +1824,54 @@ fn clean_search_query(query: &str) -> String {
         .filter(|w| !w.eq_ignore_ascii_case("von") && !w.eq_ignore_ascii_case("by"))
         .collect();
     if cleaned.is_empty() { query.trim().to_owned() } else { cleaned.join(" ") }
+}
+
+/// For multi-word queries (3+ words, e.g. pasted song lyrics), ask LRCLIB for
+/// matching tracks and resolve the top 2 unique song+artist candidates on YouTube Music.
+async fn search_lyrics_songs(api: &crate::ytmapi::Api, query: &str, me: bool) -> Vec<Track> {
+    if query.split_whitespace().count() < 3 {
+        return Vec::new();
+    }
+    let Ok(http) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(3)).build() else {
+        return Vec::new();
+    };
+    let Ok(resp) = http
+        .get("https://lrclib.net/api/search")
+        .query(&[("q", query)])
+        .header("User-Agent", "BitChord/2.2.5 (https://github.com/leoninusafr/BitChord-PC-Continued)")
+        .send()
+        .await
+    else {
+        return Vec::new();
+    };
+    let Ok(items) = resp.json::<Vec<serde_json::Value>>().await else {
+        return Vec::new();
+    };
+    let mut queries = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for item in items {
+        let title = item["trackName"].as_str().unwrap_or_default().trim();
+        let artist = item["artistName"].as_str().unwrap_or_default().trim();
+        if title.is_empty() || artist.is_empty() {
+            continue;
+        }
+        let key = format!("{}|{}", title.to_lowercase(), artist.to_lowercase());
+        if seen.insert(key) {
+            queries.push(format!("{title} {artist}"));
+            if queries.len() >= 2 {
+                break;
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for q in queries {
+        if let Ok(list) = ytm::search_songs(api, &q, me).await {
+            if let Some(first) = list.into_iter().find(|t| !t.music_video) {
+                out.push(first);
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]

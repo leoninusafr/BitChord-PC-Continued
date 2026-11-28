@@ -3298,44 +3298,77 @@ pub(super) fn divider(ui: &mut Ui) {
 
 /// Modern elongated mobile switch with Material 3 / iOS liquid physics, size-morphing knob and accent glow.
 pub(super) fn toggle(ui: &mut Ui, on: &mut bool, name: &str) -> egui::Response {
-    let (rect, mut resp) = ui.allocate_exact_size(vec2(50.0, 28.0), Sense::click());
-    if resp.clicked() {
+    let size = vec2(60.0, 27.0);
+    let rest = vec2(36.0, 23.0);
+    let lifted = vec2(52.0, 35.0);
+    let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    let pad = 2.0;
+    let x0 = pad + rest.x * 0.5;
+    let x1 = rect.width() - pad - rest.x * 0.5;
+    let mid = (x0 + x1) * 0.5;
+
+    let pos_id = resp.id.with("rg_pos");
+    let press_id = resp.id.with("rg_press_x");
+    if resp.drag_started()
+        && let Some(p) = resp.interact_pointer_pos()
+    {
+        ui.data_mut(|d| d.insert_temp(press_id, p.x));
+    }
+    let start_x = ui.data(|d| d.get_temp::<f32>(press_id)).unwrap_or(0.0);
+    let moved = resp.dragged() && resp.interact_pointer_pos().is_some_and(|p| (p.x - start_x).abs() > 4.0);
+    let dragged_x = if moved {
+        resp.interact_pointer_pos().map(|p| (p.x - rect.left()).clamp(x0, x1))
+    } else {
+        None
+    };
+
+    if resp.drag_stopped() {
+        let cur_x = resp.interact_pointer_pos().map(|p| (p.x - rect.left()).clamp(x0, x1)).unwrap_or(mid);
+        let did_move = (resp.interact_pointer_pos().map(|p| p.x).unwrap_or(start_x) - start_x).abs() > 4.0;
+        let next = if did_move { cur_x > mid } else { !*on };
+        if next != *on {
+            *on = next;
+            resp.mark_changed();
+        }
+    } else if resp.clicked() {
         *on = !*on;
         resp.mark_changed();
     }
+
     let value = *on;
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), value, name));
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let t = theme::anim_bool(ui.ctx(), resp.id.with("t"), value, 0.22);
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
+    let held = resp.is_pointer_button_down_on() || resp.dragged();
+    let h = crate::glass::spring_val(ui.ctx(), resp.id.with("rg_h"), if resp.hovered() { 1.0 } else { 0.0 }, crate::glass::Tuning::SNAP);
+    let target_x = dragged_x.unwrap_or(if value { x1 } else { x0 });
+    let follow = if dragged_x.is_some() { crate::glass::Tuning::new(0.14, 0.9) } else { crate::glass::Tuning::SMOOTH };
+    let thumb_x = crate::glass::spring_val(ui.ctx(), pos_id, target_x, follow);
+    let lift = crate::glass::spring_val(ui.ctx(), resp.id.with("rg_lift"), if held { 1.0 } else { 0.0 }, crate::glass::Tuning::PRESS).clamp(0.0, 1.0);
+
+    let t = ((thumb_x - x0) / (x1 - x0)).clamp(0.0, 1.0);
     let accent = ui.ctx().data(|d| d.get_temp::<Color32>(egui::Id::unique("accent"))).unwrap_or(theme::RED);
     let fade = if ui.is_enabled() { 1.0 } else { 0.4 };
 
-    // Subtly glow when active
-    if t > 0.05 {
-        super::widgets::soft_shadow(ui, rect, 14.0, 10.0, 0.25 * t * fade);
-    }
-
-    let off = theme::glass(0.12 + 0.06 * h);
-    ui.painter().rect_filled(rect, 14.0, theme::with_alpha(theme::lerp_color(off, accent, t), fade));
+    let off = theme::glass(0.14 + 0.06 * h);
+    let track_fill = theme::with_alpha(theme::lerp_color(off, accent, t), fade);
+    ui.painter().rect_filled(rect, size.y * 0.5, track_fill);
     if t < 0.95 {
-        let border_alpha = (1.0 - t) * 0.20;
-        ui.painter().rect_stroke(rect, 14.0, egui::Stroke::new(1.2, theme::glass(border_alpha)), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, size.y * 0.5, egui::Stroke::new(1.0, theme::glass(0.20 * (1.0 - t) * fade)), egui::StrokeKind::Inside);
     }
 
-    // Modern mobile size-morphing knob: 16px off -> 22px on, with liquid stretch when pressed
-    let pressing = resp.is_pointer_button_down_on();
-    let stretch_x = if pressing { 1.25 } else { 1.0 };
-    let knob_size = egui::lerp(16.0..=22.0, t);
-    let knob_w = knob_size * stretch_x;
-    let knob_h = knob_size;
-    let knob_center_x = egui::lerp((rect.left() + 14.0)..=(rect.right() - 14.0), t);
-    let knob_rect = Rect::from_center_size(pos2(knob_center_x, rect.center().y), vec2(knob_w, knob_h));
-    let knob_color = theme::lerp_color(theme::text_dim(), Color32::WHITE, t);
+    let thumb_w = egui::lerp(rest.x..=lifted.x, lift);
+    let thumb_h = egui::lerp(rest.y..=lifted.y, lift);
+    let thumb_r = Rect::from_center_size(pos2(rect.left() + thumb_x, rect.center().y), vec2(thumb_w, thumb_h));
 
-    // Knob drop shadow & surface
-    ui.painter().rect_filled(knob_rect.translate(vec2(0.0, 1.2)), knob_h / 2.0, theme::shade(0.30 * fade));
-    ui.painter().rect_filled(knob_rect, knob_h / 2.0, theme::with_alpha(knob_color, fade));
+    // Soft drop shadow under thumb
+    ui.painter().rect_filled(thumb_r.translate(vec2(0.0, 1.5 + 1.5 * lift)), thumb_h * 0.5, theme::shade((0.24 + 0.12 * lift) * fade));
+
+    // When Liquid Glass is enabled and thumb is lifted/moving, render the refracting glass lens!
+    let painted_lens = lift > 0.12 && crate::glass::paint_glass(ui, thumb_r, crate::glass::GlassStyle::thumb(!theme::light(), thumb_h * 0.5));
+    if !painted_lens {
+        let knob_color = if theme::light() { Color32::WHITE } else { Color32::from_rgb(245, 247, 250) };
+        ui.painter().rect_filled(thumb_r, thumb_h * 0.5, theme::with_alpha(knob_color, fade));
+    }
     resp
 }
 

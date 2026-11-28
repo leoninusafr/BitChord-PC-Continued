@@ -153,6 +153,7 @@ pub enum Action {
     /// Toggle Spotify-style Now Playing Details panel on right.
     ToggleDetails,
     /// Toggle Spotify Friend Activity panel on right.
+    #[allow(dead_code)]
     ToggleFriends,
     /// Result of loading Spotify friend activity.
     FriendActivityLoaded(Result<Vec<crate::transfer::spotify::FriendActivity>, String>),
@@ -1658,6 +1659,7 @@ impl eframe::App for App {
         let np = theme::anim_bool(&ctx, "np-open", self.np_open && self.current().is_some(), 0.42);
         let light = self.light_pages(&ctx) && np < 0.5 && !self.fullscreen;
         theme::set_mode(&ctx, light);
+        crate::glass::set_frame_glass(&ctx, if self.liquid_glass { self.glass.as_ref() } else { None });
         if self.chrome_applied.as_deref() != Some(look.id.as_str()) {
             if self.chrome_applied.is_none() {
                 ctx.add_texture_loader(Arc::new(crate::images::Textures::default()));

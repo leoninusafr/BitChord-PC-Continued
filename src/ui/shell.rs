@@ -664,7 +664,6 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
         && let Some(glass) = &app.glass
     {
         glass.paint(ui.painter(), glass_rect, crate::glass::GlassStyle::bar(dark), dark);
-        ui.painter().rect_filled(glass_rect, 0.0, theme::panel(0.28));
     } else {
         ui.painter().rect_filled(glass_rect, 0.0, theme::panel(0.86));
         ui.painter().rect_filled(glass_rect, 0.0, theme::glass(0.06));
@@ -760,7 +759,6 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
         && let Some(glass) = &app.glass
     {
         glass.paint(ui.painter(), s_rect, crate::glass::GlassStyle::pill(dark, sf > 0.2), dark);
-        ui.painter().rect_filled(s_rect, 17.0, theme::panel(0.16));
     } else {
         ui.painter().rect_filled(s_rect, 17.0, theme::panel(0.55));
         ui.painter().rect_filled(s_rect, 17.0, theme::glass(0.10 + 0.06 * sf));
@@ -828,14 +826,13 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
                 app.search_text.clear();
                 app.search_synced.clear();
                 app.search_due = None;
-                app.suggestions = Default::default();
                 app.suggest_sel = None;
+                app.search_refocus = true;
+                app.search_focused = true;
                 cleared = true;
+                edit.request_focus();
                 if matches!(app.page, Page::Search(_)) {
-                    app.search_refocus = true;
                     app.actions.push(Action::Go(Page::Search(String::new())));
-                } else {
-                    edit.request_focus();
                 }
             }
         }
@@ -893,7 +890,7 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
         app.actions.push(Action::Go(Page::New));
     }
 
-    // 3. RIGHT SECTION: Friend Activity Button + Account Avatar
+    // 3. RIGHT SECTION: Account Avatar (plus background Spotify status in tooltip)
     let sp_status = {
         let acc = app.transfer.account.lock().unwrap();
         match &*acc {
@@ -903,33 +900,6 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
             crate::transfer::Account::SignedOut => Err((false, "Not signed in".to_owned())),
         }
     };
-    let is_friends_open = app.details_open && app.right_tab == super::RightTab::Friends;
-    let friends_r = Rect::from_center_size(pos2(right - 54.0, cy), Vec2::splat(32.0));
-    let f_resp = ui.interact(friends_r, ui.scope_id().with("top-friends"), Sense::click());
-    let f_tip = match &sp_status {
-        Ok(s) => format!("Friend Activity (Spotify: {s})"),
-        Err((_, s)) => format!("Friend Activity (Spotify: {s})"),
-    };
-    let f_resp = named(f_resp, "Friend Activity").on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(f_tip);
-    let fh = theme::anim_bool(ui.ctx(), f_resp.id.with("fh"), f_resp.hovered() || is_friends_open, 0.12);
-    ui.painter().circle_filled(friends_r.center(), 16.0, theme::glass(if is_friends_open { 0.16 } else { 0.06 + 0.08 * fh }));
-    let fg = if is_friends_open { app.accent_color() } else { theme::lerp_color(theme::text_dim(), theme::text(), fh) };
-    glyphs::draw(ui, friends_r.center(), 18.0, glyphs::USERS, fg);
-    match &sp_status {
-        Ok(_) => {
-            ui.painter().circle_filled(pos2(friends_r.right() - 4.0, friends_r.bottom() - 4.0), 3.2, Color32::from_rgb(30, 215, 96));
-        }
-        Err((true, _)) => {
-            ui.painter().circle_filled(pos2(friends_r.right() - 4.0, friends_r.bottom() - 4.0), 3.2, Color32::from_rgb(245, 158, 11));
-        }
-        Err((false, _)) => {}
-    }
-    if is_friends_open {
-        ui.painter().circle_filled(pos2(friends_r.center().x, friends_r.bottom() + 1.0), 1.8, app.accent_color());
-    }
-    if f_resp.clicked() {
-        app.actions.push(Action::ToggleFriends);
-    }
 
     let acc_r = Rect::from_center_size(pos2(right - 18.0, cy), Vec2::splat(32.0));
     let resp = ui.interact(acc_r, ui.scope_id().with("account"), Sense::click());
@@ -961,7 +931,7 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
     }
 
     if app.loading {
-        let spin = Rect::from_min_size(pos2(friends_r.left() - 28.0, cy - 10.0), Vec2::splat(20.0));
+        let spin = Rect::from_min_size(pos2(acc_r.left() - 28.0, cy - 10.0), Vec2::splat(20.0));
         let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(spin));
         cui.spinner();
     }
@@ -1105,11 +1075,18 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
         .fixed_pos(rect.left_bottom() + vec2(0.0, 6.0 - 6.0 * (1.0 - t)))
         .show(ctx, |ui| {
             ui.set_opacity(t);
-            egui::Frame::new()
-                .fill(theme::menu_fill())
+            let bg_slot = ui.painter().add(egui::Shape::Noop);
+            let frame_fill = if app.liquid_glass && app.glass.is_some() {
+                Color32::TRANSPARENT
+            } else {
+                theme::menu_fill()
+            };
+            let frame_resp = egui::Frame::new()
+                .fill(frame_fill)
                 .corner_radius(14)
                 .inner_margin(6)
-                .shadow(egui::epaint::Shadow { offset: [0, 10], blur: 30, spread: 0, color: theme::shade(0.5) })
+                .stroke(egui::Stroke::new(1.0, theme::glass(0.14)))
+                .shadow(egui::epaint::Shadow { offset: [0, 10], blur: 30, spread: 0, color: theme::shade(0.45) })
                 .show(ui, |ui| {
                     ui.set_width(rect.width() - 12.0);
                     if !ui.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
@@ -1151,7 +1128,7 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                         let room = if s.forget.is_some() { 88.0 } else { 56.0 };
                         suggestion_text(ui, pos2(r.left() + 42.0, r.center().y - 9.0), &term, &app.suggestions.0, r.width() - room);
 
-                        // Instant Play button on hover (Spotify-style 1-click playback)
+                        // Instant Play button on hover (unified app accent)
                         let play_center = pos2(r.right() - if s.forget.is_some() { 50.0 } else { 22.0 }, r.center().y);
                         let play_rect = Rect::from_center_size(play_center, Vec2::splat(26.0));
                         let play_resp = named(ui.interact(play_rect, resp.id.with("quick-play"), Sense::click()), "Play immediately")
@@ -1159,8 +1136,14 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
                         let ph = theme::anim_bool(ui.ctx(), play_resp.id.with("ph"), play_resp.hovered(), 0.1);
                         if h > 0.0 || ph > 0.0 {
-                            ui.painter().circle_filled(play_center, 13.0, if ph > 0.0 { super::transfer::SPOTIFY } else { theme::glass(0.18) });
-                            icon_at(ui, play_center, icon::PLAY, 11.0, if ph > 0.0 { Color32::from_rgb(11, 11, 11) } else { theme::text() });
+                            let acc = app.accent_color();
+                            ui.painter().circle_filled(play_center, 13.0, if ph > 0.0 { acc } else { theme::glass(0.18) });
+                            let fg = if ph > 0.0 && (acc.r() as u32 + acc.g() as u32 + acc.b() as u32) > 480 {
+                                Color32::from_rgb(12, 12, 12)
+                            } else {
+                                theme::text()
+                            };
+                            icon_at(ui, play_center, icon::PLAY, 11.0, fg);
                         }
                         let in_play = play_rect.contains(ui.input(|i| i.pointer.hover_pos().unwrap_or_default()));
                         if play_resp.clicked() {
@@ -1212,12 +1195,18 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                         let resp = named(resp, &label).on_hover_cursor(egui::CursorIcon::PointingHand);
                         let h = theme::anim_bool(ui.ctx(), resp.id.with(("sp_sug", si)), resp.contains_pointer(), 0.1);
                         ui.painter().rect_filled(r, 8.0, theme::glass(0.08 * h));
-                        ui.painter().circle_filled(pos2(r.left() + 20.0, r.center().y), 5.0, super::transfer::SPOTIFY);
-                        widgets::text_at(ui, pos2(r.left() + 36.0, r.center().y - 9.0), &label, theme::semibold(13.5), theme::text(), r.width() - 72.0);
+                        icon_at(ui, pos2(r.left() + 20.0, r.center().y), icon::MUSIC, 14.0, theme::text_dim());
+                        widgets::text_at(ui, pos2(r.left() + 42.0, r.center().y - 9.0), &label, theme::semibold(13.5), theme::text(), r.width() - 80.0);
                         let play_center = pos2(r.right() - 22.0, r.center().y);
                         if h > 0.0 {
-                            ui.painter().circle_filled(play_center, 13.0, super::transfer::SPOTIFY);
-                            icon_at(ui, play_center, icon::PLAY, 11.0, Color32::from_rgb(11, 11, 11));
+                            let acc = app.accent_color();
+                            ui.painter().circle_filled(play_center, 13.0, acc);
+                            let fg = if (acc.r() as u32 + acc.g() as u32 + acc.b() as u32) > 480 {
+                                Color32::from_rgb(12, 12, 12)
+                            } else {
+                                theme::text()
+                            };
+                            icon_at(ui, play_center, icon::PLAY, 11.0, fg);
                         }
                         if resp.is_pointer_button_down_on() || resp.clicked() {
                             app.suggestions = Default::default();
@@ -1230,6 +1219,13 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                         app.suggestions.1.retain(|s| s.forget.as_deref() != Some(t.as_str()));
                     }
                 });
+            if app.liquid_glass
+                && let Some(glass) = &app.glass
+                && frame_resp.response.rect.width() >= 4.0
+                && frame_resp.response.rect.height() >= 4.0
+            {
+                ui.painter().set(bg_slot, glass.shape(frame_resp.response.rect, crate::glass::GlassStyle::panel(!theme::light(), 14.0), !theme::light()));
+            }
         });
 }
 
@@ -1258,14 +1254,14 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let full = ui.max_rect();
     let ctx = ui.ctx().clone();
 
-    // Frosted Liquid Glass surface across the full-width player bar with rounded upper corners
+    // Frosted Liquid Glass surface: floating rounded capsule when Liquid Glass is active
     let bar_corners = egui::CornerRadius { nw: 12, ne: 12, sw: 0, se: 0 };
     if app.liquid_glass
         && let Some(glass) = &app.glass
     {
         let dark = !theme::light();
-        glass.paint(ui.painter(), full, crate::glass::GlassStyle::panel(dark, 12.0), dark);
-        ui.painter().rect_filled(full, bar_corners, theme::panel(0.22));
+        let float_r = full.shrink2(vec2(10.0, 4.0));
+        glass.paint(ui.painter(), float_r, crate::glass::GlassStyle::panel(dark, 18.0), dark);
     } else {
         ui.painter().rect_filled(full, bar_corners, theme::panel(0.40));
         ui.painter().rect_filled(full, bar_corners, theme::glass(0.06));
@@ -1544,7 +1540,9 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let sresp = ui.interact(seek_hit, ui.scope_id().with("bar-seek"), if held { Sense::hover() } else { Sense::click_and_drag() });
     let sresp = if total > 0.0 && !held { sresp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { sresp };
     sresp.widget_info(|| egui::WidgetInfo::slider(total > 0.0 && !held, pos as f64, "Seek"));
-    let focus = theme::anim_bool(&ctx, "bar-seek-h", total > 0.0 && !held && (sresp.hovered() || sresp.dragged()), 0.18);
+    let active_seek = total > 0.0 && !held && (sresp.hovered() || sresp.dragged());
+    let focus = crate::glass::spring_val(&ctx, "bar-seek-h", if active_seek { 1.0 } else { 0.0 }, crate::glass::Tuning::SNAP).clamp(0.0, 1.0);
+    let lift = crate::glass::spring_val(&ctx, "bar-seek-lift", if total > 0.0 && !held && sresp.dragged() { 1.0 } else { 0.0 }, crate::glass::Tuning::PRESS).clamp(0.0, 1.0);
     let thick = 4.0 + 4.0 * focus;
     let line_r = Rect::from_min_max(pos2(sx0, sy - thick / 2.0), pos2(sx1, sy + thick / 2.0));
     ui.painter().rect_filled(line_r, thick / 2.0, Color32::from_white_alpha(38));
@@ -1562,6 +1560,16 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     if frac > 0.0 {
         let fill = theme::lerp_color(Color32::from_white_alpha(163), Color32::from_white_alpha(240), focus);
         ui.painter().rect_filled(Rect::from_min_size(line_r.min, vec2(line_r.width() * frac, thick)), thick / 2.0, fill);
+    }
+    if total > 0.0 && !held && focus > 0.08 {
+        let thumb_x = sx0 + (sx1 - sx0) * frac;
+        let thumb_w = egui::lerp(18.0..=30.0, lift) * focus;
+        let thumb_h = egui::lerp(13.0..=20.0, lift) * focus;
+        let thumb_r = Rect::from_center_size(pos2(thumb_x, sy), vec2(thumb_w, thumb_h));
+        ui.painter().rect_filled(thumb_r.translate(vec2(0.0, 1.0 + lift)), thumb_h * 0.5, theme::shade(0.28 * focus));
+        if !crate::glass::paint_glass(ui, thumb_r, crate::glass::GlassStyle::thumb(!theme::light(), thumb_h * 0.5)) {
+            ui.painter().rect_filled(thumb_r, thumb_h * 0.5, theme::with_alpha(Color32::WHITE, focus));
+        }
     }
 
     // Timestamps matching fullscreen view (elapsed on left, remaining -X:XX on right)
@@ -1748,7 +1756,8 @@ fn volume_slider_apple(app: &mut App, ui: &mut Ui, slider: Rect, speaker: Rect, 
     let is_down = ui.input(|i| i.pointer.primary_down());
     let pointer_pos = ui.input(|i| i.pointer.latest_pos());
     let active = vresp.hovered() || vresp.dragged() || (is_down && vresp.contains_pointer());
-    let vh = theme::anim_bool(&ctx, ui.scope_id().with((salt, "apple-h")), active, 0.18);
+    let vh = crate::glass::spring_val(&ctx, ui.scope_id().with((salt, "apple-h")), if active { 1.0 } else { 0.0 }, crate::glass::Tuning::SNAP).clamp(0.0, 1.0);
+    let vlift = crate::glass::spring_val(&ctx, ui.scope_id().with((salt, "apple-lift")), if vresp.dragged() || (active && is_down) { 1.0 } else { 0.0 }, crate::glass::Tuning::PRESS).clamp(0.0, 1.0);
 
     // Volume slider geometry: 4.0px idle, 8.0px hover/drag (harmonized with seekbar!)
     let thick = 4.0 + 4.0 * vh;
@@ -1767,10 +1776,16 @@ fn volume_slider_apple(app: &mut App, ui: &mut Ui, slider: Rect, speaker: Rect, 
         };
         ui.painter().rect_filled(fill, fill_corners, app.accent_color());
     }
-    // Subtle tactile knob when hovered / dragged (Option B: sits flush on the flat fill end)
-    if vh > 0.05 {
+    // Lifted rust-glass lens thumb when hovered / dragged
+    if vh > 0.08 {
         let knob_x = track_r.left() + fill_w;
-        ui.painter().circle_filled(pos2(knob_x, track_r.center().y), thick / 2.0 + 1.5, theme::text());
+        let thumb_w = egui::lerp(16.0..=26.0, vlift) * vh;
+        let thumb_h = egui::lerp(12.0..=18.0, vlift) * vh;
+        let thumb_r = Rect::from_center_size(pos2(knob_x, track_r.center().y), vec2(thumb_w, thumb_h));
+        ui.painter().rect_filled(thumb_r.translate(vec2(0.0, 1.0 + vlift)), thumb_h * 0.5, theme::shade(0.26 * vh));
+        if !crate::glass::paint_glass(ui, thumb_r, crate::glass::GlassStyle::thumb(!theme::light(), thumb_h * 0.5)) {
+            ui.painter().rect_filled(thumb_r, thumb_h * 0.5, theme::with_alpha(theme::text(), vh));
+        }
     }
 
     // Direct click, hold or drag sets volume instantly
