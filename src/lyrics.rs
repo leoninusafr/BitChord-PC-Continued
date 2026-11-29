@@ -272,6 +272,12 @@ impl Client {
             Ok(s) => sources.extend(s),
             Err(e) => log::info!("lrc.red: {e:#}"),
         }
+        if !sources.iter().any(|l| matches!(l.provider, Provider::LrclibSynced | Provider::LrclibPlain)) {
+            match self.fetch_lrclib_direct(q).await {
+                Ok(s) => sources.extend(s),
+                Err(e) => log::info!("lrclib direct: {e:#}"),
+            }
+        }
         if sources.is_empty() {
             return Ok(LyricsSet::default());
         }
@@ -283,6 +289,89 @@ impl Client {
         }
         recent.push_back((q.video_id.to_owned(), set.clone()));
         Ok(set)
+    }
+
+    /// Direct LRCLIB fallback (matching BitChord Android's `LrcLib.kt`): exact `get`,
+    /// then fuzzy `search` picking the closest duration match.
+    async fn fetch_lrclib_direct(&self, q: &Query<'_>) -> anyhow::Result<Vec<Lyrics>> {
+        let clean = |s: &str| {
+            s.split(['(', '[', '|'])
+                .next()
+                .unwrap_or(s)
+                .trim()
+                .to_owned()
+        };
+        let title = clean(q.song);
+        let artist = clean(q.artist);
+        if title.is_empty() {
+            return Ok(vec![]);
+        }
+        let secs = q.duration.unwrap_or(0);
+        let dur_ms = secs as i32 * 1000;
+        let ua = "BitChord/2.2.8 (https://github.com/leoninusafr/BitChord-PC-Continued)";
+
+        let pick_from = |v: &Value| -> Vec<Lyrics> {
+            let mut out = Vec::new();
+            if let Some(s) = v["syncedLyrics"].as_str().filter(|s| !s.trim().is_empty()) {
+                let mut lines = parse_lrc(s, dur_ms);
+                lrc_fixers(&mut lines);
+                if let Some(l) = Lyrics::new(Provider::LrclibSynced, lines, None, lrc_songwriters(s)) {
+                    out.push(l);
+                }
+            }
+            if out.is_empty()
+                && let Some(p) = v["plainLyrics"].as_str().filter(|s| !s.trim().is_empty())
+                && let Some(l) = Lyrics::new(Provider::LrclibPlain, parse_plain(p), None, vec![])
+            {
+                out.push(l);
+            }
+            out
+        };
+
+        if secs > 0 && !artist.is_empty() {
+            let resp = self
+                .http
+                .get("https://lrclib.net/api/get")
+                .query(&[("track_name", title.as_str()), ("artist_name", artist.as_str()), ("duration", &secs.to_string())])
+                .header("User-Agent", ua)
+                .timeout(Duration::from_secs(6))
+                .send()
+                .await;
+            if let Ok(r) = resp
+                && r.status().is_success()
+                && let Ok(v) = r.json::<Value>().await
+            {
+                let got = pick_from(&v);
+                if !got.is_empty() {
+                    return Ok(got);
+                }
+            }
+        }
+
+        let resp = self
+            .http
+            .get("https://lrclib.net/api/search")
+            .query(&[("track_name", title.as_str()), ("artist_name", artist.as_str())])
+            .header("User-Agent", ua)
+            .timeout(Duration::from_secs(6))
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            return Ok(vec![]);
+        }
+        let hits: Vec<Value> = resp.json().await?;
+        let best = hits
+            .into_iter()
+            .filter(|v| {
+                v["syncedLyrics"].as_str().is_some_and(|s| !s.trim().is_empty())
+                    || v["plainLyrics"].as_str().is_some_and(|s| !s.trim().is_empty())
+            })
+            .min_by_key(|v| {
+                let d = v["duration"].as_f64().unwrap_or(0.0);
+                let has_sync = if v["syncedLyrics"].as_str().is_some_and(|s| !s.trim().is_empty()) { 0i64 } else { 10_000 };
+                has_sync + if secs > 0 { (d - secs as f64).abs() as i64 } else { 0 }
+            });
+        Ok(best.map_or_else(Vec::new, |v| pick_from(&v)))
     }
 
     async fn fetch_stream(&self, q: &Query<'_>) -> anyhow::Result<Vec<Lyrics>> {

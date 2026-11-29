@@ -827,7 +827,7 @@ impl App {
             appearance: theme::Appearance::from_key(&dev_var("YTM_APPEARANCE").map(str::to_owned).or_else(|| get("appearance")).unwrap_or_default()),
             anim_bg: get("anim_bg").is_none_or(|v| v == "1"),
             reactive_bg: get("reactive_bg").is_none_or(|v| v == "1"),
-            liquid_glass: get("liquid_glass").is_none_or(|v| v == "1"),
+            liquid_glass: get("liquid_glass_opt").is_some_and(|v| v == "1"),
             cover_glow: get("cover_glow").is_some_and(|v| v == "1"),
             sponsorblock: get("sponsorblock").is_some_and(|v| v == "1"),
             crossfade: get("crossfade").is_some_and(|v| v == "1"),
@@ -1944,7 +1944,7 @@ impl eframe::App for App {
         }
         storage.set_string("anim_bg", b(self.anim_bg));
         storage.set_string("reactive_bg", b(self.reactive_bg));
-        storage.set_string("liquid_glass", b(self.liquid_glass));
+        storage.set_string("liquid_glass_opt", b(self.liquid_glass));
         storage.set_string("cover_glow", b(self.cover_glow));
         storage.set_string("signature_api", self.signature_api.clone());
         storage.set_string("hires_source", self.hires_sources.join("\n"));
