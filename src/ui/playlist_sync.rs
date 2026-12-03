@@ -287,8 +287,8 @@ pub fn analyze_playlists(
         }
     }
 
-    // 4. Group unified items into UnifiedCards
-    let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
+    // 4. Group unified items into UnifiedCards (BTreeMap preserves deterministic order across frames)
+    let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
     for i in 0..n {
         let root = dsu.find(i);
         groups.entry(root).or_default().push(i);

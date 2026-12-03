@@ -37,7 +37,9 @@ pub enum Provider {
     BLyricsSynced,
     UnisonSynced,
     BinimumSynced,
+    SimpMusicSynced,
     LrclibSynced,
+    KuGouSynced,
     LegatoSynced,
     MusixmatchSynced,
     LrcredSynced,
@@ -55,7 +57,7 @@ pub enum SyncKind {
 }
 
 impl Provider {
-    pub const ALL: [Provider; 16] = [
+    pub const ALL: [Provider; 18] = [
         Provider::BLyricsRich,
         Provider::UnisonRich,
         Provider::BinimumRich,
@@ -66,7 +68,9 @@ impl Provider {
         Provider::BLyricsSynced,
         Provider::UnisonSynced,
         Provider::BinimumSynced,
+        Provider::SimpMusicSynced,
         Provider::LrclibSynced,
+        Provider::KuGouSynced,
         Provider::LegatoSynced,
         Provider::MusixmatchSynced,
         Provider::LrcredSynced,
@@ -87,7 +91,9 @@ impl Provider {
             Provider::BLyricsSynced => "bLyrics-synced",
             Provider::UnisonSynced => "unison-synced",
             Provider::BinimumSynced => "binimum-synced",
+            Provider::SimpMusicSynced => "simpmusic-synced",
             Provider::LrclibSynced => "lrclib-synced",
+            Provider::KuGouSynced => "kugou-synced",
             Provider::LegatoSynced => "legato-synced",
             Provider::MusixmatchSynced => "musixmatch-synced",
             Provider::LrcredSynced => "lrcred-synced",
@@ -105,9 +111,11 @@ impl Provider {
             Provider::BLyricsRich | Provider::BLyricsSynced => "Better Lyrics",
             Provider::UnisonRich | Provider::UnisonWord | Provider::UnisonSynced | Provider::UnisonPlain => "Unison",
             Provider::BinimumRich | Provider::BinimumSynced => "BiniLyrics",
+            Provider::SimpMusicSynced => "SimpMusic",
             Provider::PortatoRich => "Better Lyrics Portato",
             Provider::MusixmatchRich | Provider::MusixmatchSynced => "Musixmatch",
             Provider::LrclibSynced | Provider::LrclibPlain => "LRCLib",
+            Provider::KuGouSynced => "KuGou",
             Provider::LrcredRich | Provider::LrcredSynced => "lrc.red",
             Provider::LegatoSynced => "Better Lyrics Legato",
         }
@@ -120,7 +128,9 @@ impl Provider {
             Provider::BLyricsSynced
             | Provider::UnisonSynced
             | Provider::BinimumSynced
+            | Provider::SimpMusicSynced
             | Provider::LrclibSynced
+            | Provider::KuGouSynced
             | Provider::LegatoSynced
             | Provider::MusixmatchSynced
             | Provider::LrcredSynced => SyncKind::Line,
@@ -258,7 +268,13 @@ impl Client {
         if let Some((_, l)) = self.recent.lock().unwrap().iter().find(|(id, _)| id == q.video_id) {
             return Ok(l.clone());
         }
-        let (stream, unison, lrcred) = tokio::join!(self.fetch_stream(q), self.fetch_unison(q), self.fetch_lrcred(q));
+        let (stream, unison, lrcred, simpmusic, kugou) = tokio::join!(
+            self.fetch_stream(q),
+            self.fetch_unison(q),
+            self.fetch_lrcred(q),
+            self.fetch_simpmusic(q),
+            self.fetch_kugou(q),
+        );
         let mut sources = Vec::new();
         match stream {
             Ok(s) => sources.extend(s),
@@ -271,6 +287,14 @@ impl Client {
         match lrcred {
             Ok(s) => sources.extend(s),
             Err(e) => log::info!("lrc.red: {e:#}"),
+        }
+        match simpmusic {
+            Ok(s) => sources.extend(s),
+            Err(e) => log::info!("simpmusic: {e:#}"),
+        }
+        match kugou {
+            Ok(s) => sources.extend(s),
+            Err(e) => log::info!("kugou: {e:#}"),
         }
         if !sources.iter().any(|l| matches!(l.provider, Provider::LrclibSynced | Provider::LrclibPlain)) {
             match self.fetch_lrclib_direct(q).await {
@@ -289,6 +313,107 @@ impl Client {
         }
         recent.push_back((q.video_id.to_owned(), set.clone()));
         Ok(set)
+    }
+
+    /// SimpMusic community lyrics keyed directly on YouTube `video_id` (from BitChord Android).
+    async fn fetch_simpmusic(&self, q: &Query<'_>) -> anyhow::Result<Vec<Lyrics>> {
+        if q.video_id.trim().is_empty() {
+            return Ok(vec![]);
+        }
+        let resp = self
+            .http
+            .get(format!("https://api-lyrics.simpmusic.org/v1/{}", q.video_id))
+            .header("User-Agent", "BitChord/2.2.9 (https://github.com/leoninusafr/BitChord-PC-Continued)")
+            .timeout(Duration::from_secs(7))
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            return Ok(vec![]);
+        }
+        let v: Value = resp.json().await?;
+        if v["success"] != true {
+            return Ok(vec![]);
+        }
+        let secs = q.duration.unwrap_or(0) as i32;
+        let dur_ms = secs * 1000;
+        let best = v["data"].as_array().and_then(|arr| {
+            arr.iter()
+                .filter(|t| {
+                    let d = t["duration"].as_i64().unwrap_or(0) as i32;
+                    secs <= 0 || (d - secs).abs() <= 10
+                })
+                .min_by_key(|t| (t["duration"].as_i64().unwrap_or(0) as i32 - secs).abs())
+        });
+        let Some(track) = best else { return Ok(vec![]) };
+        let mut out = Vec::new();
+        if let Some(lrc) = track["syncedLyrics"].as_str().filter(|s| !s.trim().is_empty()) {
+            let mut lines = parse_lrc(lrc, dur_ms);
+            lrc_fixers(&mut lines);
+            if let Some(l) = Lyrics::new(Provider::SimpMusicSynced, lines, None, lrc_songwriters(lrc)) {
+                out.push(l);
+            }
+        } else if let Some(plain) = track["plainLyrics"].as_str().filter(|s| !s.trim().is_empty())
+            && let Some(l) = Lyrics::new(Provider::LrclibPlain, parse_plain(plain), None, vec![])
+        {
+            out.push(l);
+        }
+        Ok(out)
+    }
+
+    /// KuGou public lyrics search + base64 LRC download (from BitChord Android).
+    async fn fetch_kugou(&self, q: &Query<'_>) -> anyhow::Result<Vec<Lyrics>> {
+        let clean = |s: &str| s.split(['(', '[']).next().unwrap_or(s).trim().to_owned();
+        let title = clean(q.song);
+        let artist = clean(q.artist);
+        if title.is_empty() {
+            return Ok(vec![]);
+        }
+        let kw = if artist.is_empty() { title } else { format!("{title} - {artist}") };
+        let secs = q.duration.unwrap_or(0) as i64;
+        let dur_ms = (secs as i32) * 1000;
+
+        let search_resp = self
+            .http
+            .get("https://lyrics.kugou.com/search")
+            .query(&[
+                ("ver", "1"),
+                ("man", "yes"),
+                ("client", "pc"),
+                ("keyword", kw.as_str()),
+                ("duration", &(secs * 1000).to_string()),
+            ])
+            .timeout(Duration::from_secs(7))
+            .send()
+            .await?;
+        if !search_resp.status().is_success() {
+            return Ok(vec![]);
+        }
+        let sv: Value = search_resp.json().await?;
+        let Some(cand) = sv["candidates"].as_array().and_then(|c| c.first()) else {
+            return Ok(vec![]);
+        };
+        let (Some(id), Some(key)) = (cand["id"].as_str(), cand["accesskey"].as_str()) else {
+            return Ok(vec![]);
+        };
+        let dl = self
+            .http
+            .get("https://lyrics.kugou.com/download")
+            .query(&[("fmt", "lrc"), ("charset", "utf8"), ("client", "pc"), ("ver", "1"), ("id", id), ("accesskey", key)])
+            .timeout(Duration::from_secs(7))
+            .send()
+            .await?;
+        if !dl.status().is_success() {
+            return Ok(vec![]);
+        }
+        let dv: Value = dl.json().await?;
+        let Some(b64) = dv["content"].as_str() else { return Ok(vec![]) };
+        let Ok(bytes) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64) else {
+            return Ok(vec![]);
+        };
+        let Ok(lrc) = String::from_utf8(bytes) else { return Ok(vec![]) };
+        let mut lines = parse_lrc(&lrc, dur_ms);
+        lrc_fixers(&mut lines);
+        Ok(Lyrics::new(Provider::KuGouSynced, lines, None, lrc_songwriters(&lrc)).into_iter().collect())
     }
 
     /// Direct LRCLIB fallback (matching BitChord Android's `LrcLib.kt`): exact `get`,

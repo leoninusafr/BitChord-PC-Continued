@@ -362,7 +362,11 @@ impl Client {
                     name: name.trim().to_owned(),
                     owner: p["owner"]["display_name"].as_str().unwrap_or_default().to_owned(),
                     count: p["tracks"]["total"].as_u64().or(p["items"]["total"].as_u64()).map(|c| c as usize),
-                    art: p["images"].as_array().and_then(|i| i.last()).and_then(|i| i["url"].as_str()).map(str::to_owned),
+                    art: p["images"]
+                        .as_array()
+                        .and_then(|imgs| imgs.iter().max_by_key(|s| s["width"].as_u64().unwrap_or(0)).or_else(|| imgs.first()))
+                        .and_then(|i| i["url"].as_str())
+                        .map(str::to_owned),
                 });
             }
             url = page["next"].as_str().map(str::to_owned);
@@ -504,7 +508,7 @@ impl Client {
                     .as_array()
                     .and_then(|imgs| imgs.first())
                     .and_then(|img| img["sources"].as_array())
-                    .and_then(|srcs| srcs.first())
+                    .and_then(|srcs| srcs.iter().max_by_key(|s| s["width"].as_u64().unwrap_or(0)).or_else(|| srcs.first()))
                     .and_then(|s| s["url"].as_str())
                     .map(String::from);
                 if !id.is_empty() && !name.is_empty() {
@@ -677,8 +681,9 @@ fn art(sources: &Value) -> Option<String> {
     let list = sources.as_array()?;
     let width = |s: &Value| s["width"].as_u64().unwrap_or(0);
     list.iter()
-        .filter(|s| width(s) >= 60)
+        .filter(|s| width(s) >= 300)
         .min_by_key(|s| width(s))
+        .or_else(|| list.iter().max_by_key(|s| width(s)))
         .or_else(|| list.first())
         .and_then(|s| s["url"].as_str())
         .map(str::to_owned)

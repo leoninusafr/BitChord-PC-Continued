@@ -1689,6 +1689,37 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                         &app.playlist_decisions,
                     );
 
+                    // Spotify Sync problem / disconnected alert when 2-Way Sync is enabled
+                    if app.spotify_two_way_sync {
+                        let sp_issue = {
+                            let acc = app.transfer.account.lock().unwrap();
+                            match &*acc {
+                                crate::transfer::Account::Failed(e) => Some((true, format!("Spotify Sync paused: {e}"))),
+                                crate::transfer::Account::SignedOut => Some((false, "Spotify Sync is enabled, but Spotify is not signed in.".to_owned())),
+                                _ => None,
+                            }
+                        };
+                        if let Some((has_cookie, msg)) = sp_issue {
+                            let (warn_r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
+                            ui.painter().rect_filled(warn_r, 10.0, Color32::from_rgba_unmultiplied(245, 158, 11, 32));
+                            ui.painter().rect_stroke(warn_r, 10.0, egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(245, 158, 11, 110)), egui::StrokeKind::Inside);
+                            ui.scope_builder(egui::UiBuilder::new().max_rect(warn_r.shrink2(vec2(14.0, 6.0))), |ui| {
+                                ui.horizontal_centered(|ui| {
+                                    ui.label(RichText::new(msg).font(theme::semibold(13.0)).color(Color32::from_rgb(252, 211, 77)));
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if pill(ui, "Sign in", Some(icon::CIRCLE_USER), false).clicked() {
+                                            app.start_spotify_sign_in(ui.ctx());
+                                        }
+                                        if has_cookie && app.transfer.cookie().is_some() && pill(ui, "Retry", Some(icon::ROTATE_CW), false).clicked() {
+                                            app.transfer.retry_account(&app.backend);
+                                        }
+                                    });
+                                });
+                            });
+                            ui.add_space(10.0);
+                        }
+                    }
+
                     let filter_id = egui::Id::unique("lib-pl-filter");
                     let mut filter = ui.data(|d| d.get_temp::<u8>(filter_id).unwrap_or(0));
 
