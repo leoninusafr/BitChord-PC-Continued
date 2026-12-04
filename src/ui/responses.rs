@@ -359,6 +359,10 @@ impl App {
                     }
                 }
             }
+            Resp::PlaylistRecommendations { playlist_id, tracks } => {
+                self.playlist_recs_loading.remove(&playlist_id);
+                self.playlist_recs.insert(playlist_id, tracks);
+            }
             Resp::AppleCover { key, motion } => {
                 self.apple_waiting.remove(&key);
                 match motion.and_then(|m| m.square) {

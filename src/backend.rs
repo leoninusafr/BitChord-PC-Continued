@@ -70,6 +70,8 @@ pub enum Req {
     /// Radio seeded from a track (`seed`, its id); appended to the queue. `song_of`: the
     /// track, when it's a music video to play as its song: the song's radio is asked for.
     Radio { seed: String, song_of: Option<Track> },
+    /// Fetch song recommendations for a user playlist without modifying the playback queue.
+    RecommendPlaylist { playlist_id: String, seed: String },
     /// Fetch an album/playlist and play it from the start.
     PlayCollection { target: Target },
     /// `at`: start position (non-zero when resuming last session's song). `report`: tell
@@ -128,6 +130,7 @@ impl Req {
             Req::AppleCover { .. } => "Apple artwork",
             Req::ArtistSignature { .. } => "Artist signature",
             Req::Radio { .. } => "Loading radio",
+            Req::RecommendPlaylist { .. } => "Loading recommendations",
             Req::PlayCollection { .. } => "Playback",
             Req::Play { .. } => "Playback",
             Req::Prefetch { .. } => "Prefetch",
@@ -148,7 +151,7 @@ impl Req {
 
     /// Background requests fail quietly (logged, no toast).
     fn quiet(&self) -> bool {
-        matches!(self, Req::Suggest { .. } | Req::Account | Req::Channels | Req::ServerQueue | Req::Art { .. } | Req::AppleArtist { .. } | Req::AppleCover { .. } | Req::ArtistSignature { .. } | Req::Prefetch { .. } | Req::HomeMore(_) | Req::Lyrics(_) | Req::Segments { .. } | Req::LyricsExtras { .. })
+        matches!(self, Req::Suggest { .. } | Req::Account | Req::Channels | Req::ServerQueue | Req::Art { .. } | Req::AppleArtist { .. } | Req::AppleCover { .. } | Req::ArtistSignature { .. } | Req::RecommendPlaylist { .. } | Req::Prefetch { .. } | Req::HomeMore(_) | Req::Lyrics(_) | Req::Segments { .. } | Req::LyricsExtras { .. })
     }
 }
 
@@ -279,6 +282,7 @@ pub enum Resp {
     /// A signature for an artist, already whitened for the header.
     ArtistSignature { key: String, signature: Option<crate::artist_signature::Signature> },
     Radio { seed: String, tracks: Vec<Track> },
+    PlaylistRecommendations { playlist_id: String, tracks: Vec<Track> },
     /// What was asked to play (a `Req::PlayCollection`), and its songs.
     PlayQueue { target: Target, tracks: Vec<Track> },
     Liked { video_id: String, like: bool },
@@ -775,6 +779,11 @@ impl Backend {
                     // The radio starts with its seed, which is playing already.
                     tracks.retain(|t| t.id != *from && !t.music_video);
                     Resp::Radio { seed, tracks }
+                }
+                Req::RecommendPlaylist { playlist_id, seed } => {
+                    let mut tracks = ytm::radio(api, &seed, false, 20).await?;
+                    tracks.retain(|t| t.id != seed && !t.music_video);
+                    Resp::PlaylistRecommendations { playlist_id, tracks }
                 }
                 Req::PlayCollection { target } => {
                     let tracks = match &target {

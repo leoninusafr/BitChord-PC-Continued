@@ -74,11 +74,12 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
             Page::Transfer => super::transfer::page(app, ui, now),
             Page::Jam => super::jam::page(app, ui),
         }
-        // Extra bottom spacing so content doesn't end abruptly at the bottom edge.
+        // Extra bottom spacing so content doesn't end abruptly at the bottom edge (and clears the overlaid player bar).
+        let bar_pad = if app.fullscreen { 0.0 } else { app.bar_height() };
         if page == Page::Settings {
-            ui.add_space(16.0);
+            ui.add_space(16.0 + bar_pad);
         } else {
-            ui.add_space(40.0);
+            ui.add_space(40.0 + bar_pad);
         }
     });
     selection_bar(app, ui.ctx(), &page, out.inner_rect);
@@ -1321,6 +1322,84 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     list(ui, &rows, &app.liked, shown, !is_album, number, ListCtx { sel: &mut app.selection, page: &app.page, own }, acts);
     if more {
         widgets::skeleton_rows(ui, now, 3);
+    }
+    if own && !tracks.is_empty() && needle.is_empty() {
+        let existing_ids: std::collections::HashSet<String> = tracks.iter().map(|t| t.id.clone()).collect();
+        let seed_pool: Vec<String> = tracks.iter().rev().take(10).map(|t| t.id.clone()).collect();
+        if !app.playlist_recs.contains_key(id) && !app.playlist_recs_loading.contains(id) {
+            if let Some(seed) = seed_pool.first().cloned() {
+                app.playlist_recs_loading.insert(id.to_owned());
+                app.backend.request(crate::backend::Req::RecommendPlaylist { playlist_id: id.to_owned(), seed });
+            }
+        }
+        ui.add_space(28.0);
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(RichText::new("Recommended").font(theme::bold(20.0)).color(theme::text()));
+                ui.label(RichText::new("Based on what's in this playlist").font(theme::regular(13.0)).color(theme::text_dim()));
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if widgets::pill(ui, "Refresh", Some(icon::SHUFFLE), false).clicked() && !seed_pool.is_empty() {
+                    let idx = (now as usize) % seed_pool.len();
+                    let seed = seed_pool[idx].clone();
+                    app.playlist_recs_loading.insert(id.to_owned());
+                    app.backend.request(crate::backend::Req::RecommendPlaylist { playlist_id: id.to_owned(), seed });
+                }
+            });
+        });
+        ui.add_space(12.0);
+        if app.playlist_recs_loading.contains(id) && !app.playlist_recs.contains_key(id) {
+            widgets::skeleton_rows(ui, now, 4);
+        } else if let Some(recs) = app.playlist_recs.get(id).cloned() {
+            let mut added_id: Option<Track> = None;
+            let mut play_track: Option<Track> = None;
+            let mut shown_recs = 0usize;
+            for t in recs.into_iter().filter(|t| !existing_ids.contains(&t.id)) {
+                if shown_recs >= 8 {
+                    break;
+                }
+                shown_recs += 1;
+                let row_w = ui.available_width();
+                let (rect, resp) = ui.allocate_exact_size(vec2(row_w, 56.0), Sense::click());
+                if resp.hovered() {
+                    ui.painter().rect_filled(rect, 8.0, theme::glass(0.06));
+                }
+                let img = Rect::from_min_size(pos2(rect.left() + 8.0, rect.center().y - 20.0), Vec2::splat(40.0));
+                widgets::paint_cover_px(ui, img, &t.thumbs, 6.0, 1.0, 80);
+                let btn_w = 80.0;
+                let text_x = img.right() + 12.0;
+                let text_w = (rect.right() - btn_w - 16.0 - text_x).max(40.0);
+                let text_clip = ui.painter().with_clip_rect(Rect::from_min_size(pos2(text_x, rect.top()), vec2(text_w, rect.height())));
+                text_clip.text(pos2(text_x, rect.top() + 9.0), egui::Align2::LEFT_TOP, &t.title, theme::semibold(14.0), theme::text());
+                text_clip.text(pos2(text_x, rect.top() + 29.0), egui::Align2::LEFT_TOP, &t.artist_line(), theme::regular(12.5), theme::text_dim());
+                let btn_rect = Rect::from_min_size(pos2(rect.right() - btn_w - 8.0, rect.center().y - 15.0), vec2(btn_w, 30.0));
+                let add_resp = ui.allocate_rect(btn_rect, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                let bg = if add_resp.hovered() { theme::glass(0.16) } else { theme::glass(0.08) };
+                ui.painter().rect_filled(btn_rect, 15.0, bg);
+                ui.painter().rect_stroke(btn_rect, 15.0, egui::Stroke::new(1.0, theme::glass(0.14)), egui::StrokeKind::Inside);
+                ui.painter().text(btn_rect.center(), egui::Align2::CENTER_CENTER, "+ Add", theme::semibold(12.5), theme::text());
+                if add_resp.clicked() {
+                    added_id = Some(t);
+                } else if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    play_track = Some(t);
+                }
+            }
+            if let Some(t) = added_id {
+                app.backend.request(crate::backend::Req::AddToPlaylist {
+                    playlist_id: id.to_owned(),
+                    video_ids: vec![t.id.clone()],
+                });
+                if let Some(c) = app.lists.collection_mut(id) {
+                    c.tracks.push(t.clone());
+                }
+                if let Some(list) = app.playlist_recs.get_mut(id) {
+                    list.retain(|x| x.id != t.id);
+                }
+            }
+            if let Some(t) = play_track {
+                app.actions.push(Action::Play(vec![t], 0));
+            }
+        }
     }
 }
 

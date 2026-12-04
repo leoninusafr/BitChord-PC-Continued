@@ -192,8 +192,9 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     // Logo with Spotify-style hover collapse/expand icon & click to toggle sidebar
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        ui.add_space(8.0);
-        let (r, resp) = ui.allocate_exact_size(vec2(52.0, 32.0), Sense::click());
+        ui.add_space(if collapsed { 4.0 } else { 8.0 });
+        let btn_w = if collapsed { 40.0 } else { 52.0 };
+        let (r, resp) = ui.allocate_exact_size(vec2(btn_w, 32.0), Sense::click());
         let tip = if collapsed { "Expand sidebar" } else { "Collapse sidebar" };
         let resp = named(resp, tip).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
         let lh = theme::anim_bool(ui.ctx(), resp.id.with("lh"), resp.hovered(), 0.14);
@@ -201,12 +202,12 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             ui.painter().rect_filled(r, 8.0, theme::glass(0.10 * lh));
         }
         let logo_alpha = if collapsed { 0.90 } else { a };
-        let mark_r = Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), vec2(30.0, 20.0));
+        let mark_r = Rect::from_center_size(pos2(r.left() + if collapsed { 14.0 } else { 16.0 }, r.center().y), vec2(26.0, 18.0));
         mark(ui, mark_r, theme::with_alpha(theme::text(), logo_alpha));
         if lh > 0.02 || collapsed {
             let chevron = if collapsed { icon::CHEVRON_RIGHT } else { icon::CHEVRON_LEFT };
-            let c_alpha = if collapsed { 0.55 + 0.45 * lh } else { lh };
-            icon_at(ui, pos2(r.right() - 10.0, r.center().y), chevron, 15.0, theme::with_alpha(theme::text(), c_alpha));
+            let c_alpha = if collapsed { 0.65 + 0.35 * lh } else { lh };
+            icon_at(ui, pos2(r.right() - 8.0, r.center().y), chevron, 14.0, theme::with_alpha(theme::text(), c_alpha));
         }
         if resp.clicked() {
             app.sidebar_collapsed = !app.sidebar_collapsed;
@@ -573,6 +574,9 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     *slot.lock().unwrap() = Some((src, res));
                 });
             }
+            if !app.fullscreen {
+                ui.add_space(app.bar_height());
+            }
         });
     });
     if let Some(id) = hide {
@@ -586,6 +590,9 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     }
     let mut restart = false;
     ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+        if !app.fullscreen {
+            ui.add_space(app.bar_height());
+        }
         if transferring {
             super::transfer::sidebar_card(app, ui, collapsed, a, ICON_X);
         }
@@ -1271,18 +1278,17 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let full = ui.max_rect();
     let ctx = ui.ctx().clone();
 
-    // Floating rounded Frosted Glass capsule with uniform 4-corner rounding
-    let float_r = full.shrink2(vec2(8.0, 4.0));
-    let bar_corners = egui::CornerRadius::same(14);
+    // Flush bottom Frosted Glass bar: rounded only at top-left & top-right, sharp/flush at bottom edges
+    let bar_corners = egui::CornerRadius { nw: 12, ne: 12, sw: 0, se: 0 };
     if app.liquid_glass
         && let Some(glass) = &app.glass
     {
         let dark = !theme::light();
-        glass.paint(ui.painter(), float_r, crate::glass::GlassStyle::panel(dark, 14.0), dark);
+        glass.paint(ui.painter(), full, crate::glass::GlassStyle::panel(dark, 12.0), dark);
     } else {
-        ui.painter().rect_filled(float_r, bar_corners, theme::panel(0.68));
-        ui.painter().rect_filled(float_r, bar_corners, theme::glass(0.08));
-        ui.painter().rect_stroke(float_r, bar_corners, egui::Stroke::new(1.0, theme::glass(0.15)), egui::StrokeKind::Inside);
+        ui.painter().rect_filled(full, bar_corners, theme::panel(0.72));
+        ui.painter().rect_filled(full, bar_corners, theme::glass(0.08));
+        ui.painter().hline(full.x_range(), full.top(), egui::Stroke::new(1.0, theme::glass(0.14)));
     }
 
     let status = app.audio.status.clone();

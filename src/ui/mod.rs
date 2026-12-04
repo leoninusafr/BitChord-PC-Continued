@@ -623,6 +623,8 @@ pub struct App {
     pub blocked_tracks: std::collections::HashMap<String, crate::model::BlockedTrack>,
     pub blocked_artists: std::collections::HashMap<String, crate::model::BlockedArtist>,
     pub spotify_search: Option<(String, Vec<crate::transfer::spotify::Track>, Vec<crate::transfer::spotify::Entry>)>,
+    pub playlist_recs: std::collections::HashMap<String, Vec<Track>>,
+    pub playlist_recs_loading: std::collections::HashSet<String>,
     pub spotify_search_loading: bool,
     dialog: Option<Dialog>,
     share_pending: Option<String>,
@@ -892,6 +894,8 @@ impl App {
             blocked_tracks: get("blocked_tracks").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
             blocked_artists: get("blocked_artists").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
             spotify_search: None,
+            playlist_recs: Default::default(),
+            playlist_recs_loading: Default::default(),
             spotify_search_loading: false,
             dialog: None,
             share_pending: None,
@@ -1697,14 +1701,6 @@ impl eframe::App for App {
             // The top of the window, down to the search box's row: what's on it comes after.
             titlebar::drag_area(ui, egui::Rect::from_min_size(screen.min, egui::vec2(screen.width(), titlebar::HEIGHT)), "main");
         }
-        if !self.fullscreen {
-            // Liquid Frosted Glass bottom player bar spanning the full width of the window (all the way to the left edge)
-            egui::Panel::bottom("player").resizable(false)
-                .exact_size(self.bar_height())
-                .frame(egui::Frame::new())
-                .show_separator_line(false)
-                .show(ui, |ui| shell::player_bar(self, ui, now, true));
-        }
         if !self.fullscreen && !covered {
             // The sidebar nav panel sits above the full-width player bar
             use crate::preset::SidebarStyle;
@@ -1764,6 +1760,17 @@ impl eframe::App for App {
                 }
             }
         }
+        let nav_right = if !self.fullscreen && !covered {
+            let collapse = shell::sidebar_collapse(self, &ctx);
+            let target_w = self.sidebar_width.clamp(200.0, 420.0);
+            if self.sidebar_collapsed || collapse > 0.05 {
+                shell::RAIL_W + (target_w - shell::RAIL_W) * (1.0 - collapse) + 4.0
+            } else {
+                self.sidebar_width.clamp(200.0, 420.0) + 4.0
+            }
+        } else {
+            screen.left()
+        };
         if !self.fullscreen && !covered {
             let drawer_top = (titlebar::top_margin(14, 42.0) + 52).min(127);
             let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
@@ -1801,12 +1808,40 @@ impl eframe::App for App {
                         details::details_panel(self, ui);
                     });
             }
+            let top_y = screen.top() + titlebar::top_margin(14, 42.0) as f32;
             egui::CentralPanel::default()
                 .frame(egui::Frame::new().inner_margin(egui::Margin { left: 28, right: 28, top: titlebar::top_margin(14, 42.0), bottom: 0 }))
                 .show(ui, |ui| {
-                    let top_rect = ui.max_rect();
-                    pages::page(self, ui, now);
-                    shell::top_bar(self, ui, top_rect);
+                    ui.scope(|ui| pages::page(self, ui, now));
+                });
+            let top_rect = egui::Rect::from_min_max(
+                egui::pos2(nav_right + 28.0, top_y),
+                egui::pos2(screen.right() - 28.0, top_y + 44.0),
+            );
+            egui::Area::new(egui::Id::unique("main-top-bar"))
+                .order(egui::Order::Middle)
+                .fixed_pos(top_rect.min)
+                .show(&ctx, |ui| {
+                    ui.set_clip_rect(egui::Rect::from_min_max(
+                        egui::pos2(nav_right, screen.top()),
+                        egui::pos2(screen.right(), top_y + 66.0),
+                    ));
+                    ui.allocate_ui_with_layout(top_rect.size(), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        shell::top_bar(self, ui, top_rect);
+                    });
+                });
+            let bar_h = self.bar_height();
+            let bar_rect = egui::Rect::from_min_max(
+                egui::pos2(screen.left(), screen.bottom() - bar_h),
+                egui::pos2(screen.right(), screen.bottom()),
+            );
+            egui::Area::new(egui::Id::unique("player-bar-overlay"))
+                .order(egui::Order::Middle)
+                .fixed_pos(bar_rect.min)
+                .show(&ctx, |ui| {
+                    ui.set_min_size(bar_rect.size());
+                    ui.set_max_size(bar_rect.size());
+                    shell::player_bar(self, ui, now, true);
                 });
         }
         if np > 0.001 {

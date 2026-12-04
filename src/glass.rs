@@ -539,6 +539,7 @@ impl Tuning {
         Self { response, damping }
     }
     pub const SNAP: Self = Self::new(0.22, 1.0);
+    #[allow(dead_code)]
     pub const SMOOTH: Self = Self::new(0.38, 0.86);
     pub const PRESS: Self = Self::new(0.36, 0.62);
     #[allow(dead_code)]

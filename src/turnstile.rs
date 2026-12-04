@@ -22,6 +22,7 @@ use crate::login::BuildIn;
 pub const FLAG: &str = "--turnstile";
 const CHALLENGE: &str = "https://lyrics.api.dacubeking.com/challenge";
 /// How long to wait for an invisible pass before showing the window.
+#[allow(dead_code)]
 const SHOW_AFTER: Duration = Duration::from_secs(5);
 /// Give up if nothing happens (e.g. the user ignores a shown challenge).
 const GIVE_UP_AFTER: Duration = Duration::from_secs(10);
