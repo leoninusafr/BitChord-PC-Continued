@@ -481,8 +481,10 @@ fn spotify_account_row(app: &mut App, ui: &mut Ui, account: &Account, compact: b
         } else {
             if has_saved_cookie {
                 retry = pill(ui, "Retry", Some(icon::ROTATE_CW), false).clicked();
+                sign_in = pill(ui, "Sign in", None, true).clicked();
+            } else {
+                sign_in = pill(ui, "Sign in to Spotify", None, true).clicked();
             }
-            sign_in = pill(ui, "Sign in to Spotify", None, true).clicked();
         }
     });
     if busy {

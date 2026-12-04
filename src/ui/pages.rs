@@ -1779,21 +1779,29 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                             }
                         };
                         if let Some((has_cookie, msg)) = sp_issue {
-                            let (warn_r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
+                            let show_retry = has_cookie && app.transfer.cookie().is_some();
+                            let btn_reserve = if show_retry { 205.0 } else { 115.0 };
+                            let avail_w = ui.available_width();
+                            let text_w = (avail_w - btn_reserve - 36.0).max(140.0);
+                            let col = Color32::from_rgb(252, 211, 77);
+                            let g = widgets::galley_wrapped(ui, &msg, theme::semibold(13.0), col, text_w, 3);
+                            let h = (g.size().y + 20.0).max(48.0);
+                            let (warn_r, _) = ui.allocate_exact_size(vec2(avail_w, h), Sense::hover());
                             ui.painter().rect_filled(warn_r, 10.0, Color32::from_rgba_unmultiplied(245, 158, 11, 32));
                             ui.painter().rect_stroke(warn_r, 10.0, egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(245, 158, 11, 110)), egui::StrokeKind::Inside);
-                            ui.scope_builder(egui::UiBuilder::new().max_rect(warn_r.shrink2(vec2(14.0, 6.0))), |ui| {
-                                ui.horizontal_centered(|ui| {
-                                    ui.label(RichText::new(msg).font(theme::semibold(13.0)).color(Color32::from_rgb(252, 211, 77)));
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if pill(ui, "Sign in", Some(icon::CIRCLE_USER), false).clicked() {
-                                            app.start_spotify_sign_in(ui.ctx());
-                                        }
-                                        if has_cookie && app.transfer.cookie().is_some() && pill(ui, "Retry", Some(icon::ROTATE_CW), false).clicked() {
-                                            app.transfer.retry_account(&app.backend);
-                                        }
-                                    });
-                                });
+                            ui.painter().galley(pos2(warn_r.left() + 14.0, warn_r.center().y - g.size().y / 2.0), g, col);
+                            let ctl_r = Rect::from_min_max(
+                                pos2(warn_r.left() + 14.0 + text_w + 12.0, warn_r.top() + 4.0),
+                                pos2(warn_r.right() - 12.0, warn_r.bottom() - 4.0),
+                            );
+                            ui.scope_builder(egui::UiBuilder::new().max_rect(ctl_r).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                if pill(ui, "Sign in", Some(icon::CIRCLE_USER), false).clicked() {
+                                    app.start_spotify_sign_in(ui.ctx());
+                                }
+                                if show_retry && pill(ui, "Retry", Some(icon::ROTATE_CW), false).clicked() {
+                                    app.transfer.retry_account(&app.backend);
+                                }
                             });
                             ui.add_space(10.0);
                         }
