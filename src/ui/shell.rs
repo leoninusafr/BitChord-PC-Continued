@@ -383,7 +383,8 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 {
                     reorder = Some((did.clone(), id.clone()));
                 }
-                let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
+                let row_hovered = resp.hovered() || ui.rect_contains_pointer(rect);
+                let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), row_hovered, 0.15);
                 let selected = matches!(&c.target, Target::Playlist(id) if app.page == Page::Playlist(id.clone()));
                 let active = widgets::active_state(ui, &c.target);
                 let is_active = active.is_some();
@@ -666,24 +667,28 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
     // without bleeding ghost text behind the search box or top icons.
     let screen = ui.ctx().content_rect();
     let bar_bottom = row.bottom() + 6.0;
-    let glass_rect = Rect::from_min_max(
+    let hit_rect = Rect::from_min_max(
         pos2(panel.left() - 28.0, screen.top()),
+        pos2(panel.right() + 28.0, bar_bottom),
+    );
+    let backdrop_rect = Rect::from_min_max(
+        pos2((panel.left() - 64.0).max(screen.left()), screen.top()),
         pos2(panel.right() + 28.0, bar_bottom),
     );
     let dark = !theme::light();
     if let Some(glass) = &app.glass {
         let mut style = if app.liquid_glass { crate::glass::GlassStyle::bar(dark) } else { crate::glass::GlassStyle::frosted(dark, 0.0) };
-        style.dark_edge = -40.0;
-        glass.paint(ui.painter(), glass_rect, style, dark);
+        style.dark_edge = -44.0;
+        glass.paint(ui.painter(), backdrop_rect, style, dark);
     } else {
-        ui.painter().rect_filled(glass_rect, 0.0, theme::panel(0.86));
-        ui.painter().rect_filled(glass_rect, 0.0, theme::glass(0.06));
+        ui.painter().rect_filled(hit_rect, 0.0, theme::panel(0.86));
+        ui.painter().rect_filled(hit_rect, 0.0, theme::glass(0.06));
     }
-    let feather = Rect::from_min_max(pos2(glass_rect.left(), glass_rect.bottom()), pos2(glass_rect.right(), glass_rect.bottom() + 14.0));
+    let feather = Rect::from_min_max(pos2(hit_rect.left(), hit_rect.bottom()), pos2(hit_rect.right(), hit_rect.bottom() + 14.0));
     vgradient(ui.painter(), feather, theme::shade(0.24), Color32::TRANSPARENT);
     // Block pointer pass-through to scrolled content behind the header, while allowing window dragging.
-    ui.interact(glass_rect, ui.scope_id().with("top-bar-scrim"), Sense::hover());
-    super::titlebar::drag_area(ui, glass_rect, "top-bar");
+    ui.interact(hit_rect, ui.scope_id().with("top-bar-scrim"), Sense::hover());
+    super::titlebar::drag_area(ui, hit_rect, "top-bar");
 
     // 1. LEFT SECTION: Back, Forward, Spicetify Random Song Dice ("Würfel")
     let left_start = panel.left();

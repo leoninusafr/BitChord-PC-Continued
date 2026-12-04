@@ -1809,7 +1809,7 @@ impl eframe::App for App {
                 .fixed_pos(top_rect.min)
                 .show(&ctx, |ui| {
                     ui.set_clip_rect(egui::Rect::from_min_max(
-                        egui::pos2(nav_right, screen.top()),
+                        egui::pos2((nav_right - 36.0).max(screen.left()), screen.top()),
                         egui::pos2(screen.right(), top_y + 66.0),
                     ));
                     ui.allocate_ui_with_layout(top_rect.size(), egui::Layout::left_to_right(egui::Align::Center), |ui| {
