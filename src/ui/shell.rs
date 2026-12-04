@@ -670,17 +670,15 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
         pos2(panel.right() + 28.0, bar_bottom),
     );
     let dark = !theme::light();
-    if app.liquid_glass
-        && let Some(glass) = &app.glass
-    {
-        glass.paint(ui.painter(), glass_rect, crate::glass::GlassStyle::bar(dark), dark);
+    if let Some(glass) = &app.glass {
+        let style = if app.liquid_glass { crate::glass::GlassStyle::bar(dark) } else { crate::glass::GlassStyle::frosted(dark, 0.0) };
+        glass.paint(ui.painter(), glass_rect, style, dark);
     } else {
         ui.painter().rect_filled(glass_rect, 0.0, theme::panel(0.86));
         ui.painter().rect_filled(glass_rect, 0.0, theme::glass(0.06));
     }
-    ui.painter().hline(glass_rect.x_range(), glass_rect.bottom(), egui::Stroke::new(1.0, theme::glass(0.12)));
-    let feather = Rect::from_min_max(pos2(glass_rect.left(), glass_rect.bottom() + 1.0), pos2(glass_rect.right(), glass_rect.bottom() + 15.0));
-    vgradient(ui.painter(), feather, theme::panel(0.32), Color32::TRANSPARENT);
+    let feather = Rect::from_min_max(pos2(glass_rect.left(), glass_rect.bottom()), pos2(glass_rect.right(), glass_rect.bottom() + 14.0));
+    vgradient(ui.painter(), feather, theme::shade(0.24), Color32::TRANSPARENT);
     // Block pointer pass-through to scrolled content behind the header, while allowing window dragging.
     ui.interact(glass_rect, ui.scope_id().with("top-bar-scrim"), Sense::hover());
     super::titlebar::drag_area(ui, glass_rect, "top-bar");
@@ -1278,17 +1276,20 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let full = ui.max_rect();
     let ctx = ui.ctx().clone();
 
+    // Block pointer pass-through to scrolled content behind the overlaid player bar.
+    ui.interact(full, ui.scope_id().with("bar-backdrop"), Sense::click_and_drag());
+
     // Flush bottom Frosted Glass bar: rounded only at top-left & top-right, sharp/flush at bottom edges
     let bar_corners = egui::CornerRadius { nw: 12, ne: 12, sw: 0, se: 0 };
-    if app.liquid_glass
-        && let Some(glass) = &app.glass
-    {
-        let dark = !theme::light();
-        glass.paint(ui.painter(), full, crate::glass::GlassStyle::panel(dark, 12.0), dark);
+    let dark = !theme::light();
+    if let Some(glass) = &app.glass {
+        let style = if app.liquid_glass { crate::glass::GlassStyle::panel(dark, 12.0) } else { crate::glass::GlassStyle::frosted(dark, 12.0) };
+        glass.paint(ui.painter(), full, style, dark);
+        ui.painter().hline(full.left() + 12.0..=full.right() - 12.0, full.top(), egui::Stroke::new(1.0, theme::glass(0.08)));
     } else {
-        ui.painter().rect_filled(full, bar_corners, theme::panel(0.72));
-        ui.painter().rect_filled(full, bar_corners, theme::glass(0.08));
-        ui.painter().hline(full.x_range(), full.top(), egui::Stroke::new(1.0, theme::glass(0.14)));
+        ui.painter().rect_filled(full, bar_corners, theme::panel(0.84));
+        ui.painter().rect_filled(full, bar_corners, theme::glass(0.06));
+        ui.painter().hline(full.left() + 12.0..=full.right() - 12.0, full.top(), egui::Stroke::new(1.0, theme::glass(0.08)));
     }
 
     let status = app.audio.status.clone();
@@ -1613,16 +1614,6 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
         ui.painter().rect_filled(Rect::from_min_size(line_r.min, vec2(line_r.width() * frac, thick)), f_corners, fill);
     }
 
-    // Subtle cursor marker when hovering behind the current playback position
-    if let Some(hf) = hover_frac && hf < frac && hf > 0.0 {
-        let hx = sx0 + (sx1 - sx0) * hf;
-        ui.painter().rect_filled(
-            Rect::from_min_size(pos2(hx - 1.0, line_r.top()), vec2(2.0, thick)),
-            0.0,
-            Color32::from_black_alpha(110),
-        );
-    }
-
     // Timestamps matching fullscreen view (elapsed on left, remaining -X:XX on right)
     if total > 0.0 {
         let tc = theme::with_alpha(Color32::WHITE, 0.62);
@@ -1844,15 +1835,6 @@ fn volume_slider_apple(app: &mut App, ui: &mut Ui, slider: Rect, speaker: Rect, 
             egui::CornerRadius { nw: r_cap, sw: r_cap, ne: 0, se: 0 }
         };
         ui.painter().rect_filled(fill, fill_corners, app.accent_color());
-    }
-
-    if let Some(hv) = hover_vol && hv < vol && hv > 0.0 {
-        let hx = track_r.left() + track_r.width() * hv;
-        ui.painter().rect_filled(
-            Rect::from_min_size(pos2(hx - 1.0, track_r.top()), vec2(2.0, thick)),
-            0.0,
-            Color32::from_black_alpha(110),
-        );
     }
 
     // Direct click, hold or drag sets volume instantly

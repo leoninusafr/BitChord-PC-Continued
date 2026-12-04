@@ -2352,7 +2352,20 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
             State::Failed(e) => Some(e.clone()),
             _ => None,
         };
-        setting_row(ui, &title, Some(desc), |ui| {
+        let w = ui.available_width();
+        let text_w = (w - 310.0).max(160.0);
+        let title_g = widgets::galley(ui, &title, theme::semibold(14.5), theme::text(), text_w);
+        let desc_g = widgets::galley_wrapped(ui, desc, theme::regular(12.5), theme::text_dim(), text_w, 3);
+        let text_h = title_g.size().y + desc_g.size().y + 3.0;
+        let h = (text_h + 26.0).max(58.0);
+        let (rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+        let top = rect.center().y - text_h / 2.0;
+        ui.painter().galley(pos2(rect.left(), top), title_g, theme::text());
+        ui.painter().galley(pos2(rect.left(), top + 20.0), desc_g, theme::text_dim());
+        let ctl = Rect::from_min_max(pos2(rect.left() + text_w + 16.0, rect.top()), rect.max);
+        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ctl).layout(egui::Layout::right_to_left(egui::Align::Center)));
+        {
+            let ui = &mut cui;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 match &state {
@@ -2360,26 +2373,26 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
                         ui.spinner();
                     }
                     State::Ready { version, .. } => {
-                        if pill(ui, "What's new", None, false).clicked() {
-                            open_notes = Some((version.clone(), true));
-                        }
                         if pill(ui, "Update & Restart", Some(icon::SPARKLES), true).clicked() {
                             do_restart = true;
                         }
+                        if pill(ui, "What's new", None, false).clicked() {
+                            open_notes = Some((version.clone(), true));
+                        }
                     }
                     State::Idle | State::UpToDate | State::Failed(_) => {
-                        if pill(ui, "What's new", Some(icon::SPARKLES), false).clicked() {
-                            open_notes = Some((current.clone(), false));
-                        }
                         let mut chk = pill(ui, "Check for updates", Some(icon::ROTATE_CW), false);
                         if let Some(err) = &err_tip {
                             chk = chk.on_hover_text(err);
                         }
                         do_check = chk.clicked();
+                        if pill(ui, "What's new", Some(icon::SPARKLES), false).clicked() {
+                            open_notes = Some((current.clone(), false));
+                        }
                     }
                 }
             });
-        });
+        }
     });
     if do_check && let Some(u) = updater {
         u.force_check();

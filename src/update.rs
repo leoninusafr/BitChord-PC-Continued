@@ -271,8 +271,20 @@ impl Updater {
 
     async fn run(&self) -> anyhow::Result<State> {
         let http = client()?;
-        let feed = std::env::var("YTM_UPDATE_FEED").unwrap_or_else(|_| LATEST.to_owned());
-        let release: serde_json::Value = http.get(feed).send().await?.error_for_status()?.json().await?;
+        let feed = std::env::var("YTM_UPDATE_FEED").ok();
+        let (release, all_list): (serde_json::Value, Option<Vec<serde_json::Value>>) = if let Some(custom) = feed {
+            let r = http.get(custom).header("Cache-Control", "no-cache").header("Pragma", "no-cache").send().await?.error_for_status()?.json().await?;
+            (r, None)
+        } else if let Ok(resp) = http.get(format!("{ALL_RELEASES}?per_page=25")).header("Cache-Control", "no-cache").header("Pragma", "no-cache").send().await
+            && let Ok(ok) = resp.error_for_status()
+            && let Ok(list) = ok.json::<Vec<serde_json::Value>>().await
+            && let Some(first) = list.iter().find(|r| r["draft"].as_bool() != Some(true) && r["prerelease"].as_bool() != Some(true)).cloned()
+        {
+            (first, Some(list))
+        } else {
+            let r = http.get(LATEST).header("Cache-Control", "no-cache").header("Pragma", "no-cache").send().await?.error_for_status()?.json().await?;
+            (r, None)
+        };
         let tag = release["tag_name"].as_str().unwrap_or_default();
         if let Some(body) = release["body"].as_str() {
             self.notes.lock().unwrap().insert(tag.trim_start_matches('v').to_owned(), Some(body.to_owned()));
@@ -283,10 +295,7 @@ impl Updater {
             return Ok(State::UpToDate);
         }
         let version = tag.trim_start_matches('v').to_owned();
-        if let Ok(resp) = http.get(format!("{ALL_RELEASES}?per_page=25")).send().await
-            && let Ok(list) = resp.error_for_status().and_then(|r| Ok(r))
-            && let Ok(releases) = list.json::<Vec<serde_json::Value>>().await
-        {
+        if let Some(releases) = all_list {
             let mut combined = Vec::new();
             for r in &releases {
                 if r["draft"].as_bool() == Some(true) {
@@ -563,8 +572,7 @@ fn run_detached(script: &str) {
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        if let Err(e) = std::process::Command::new("cmd").arg("/C").raw_arg(script).creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS).spawn() {
+        if let Err(e) = std::process::Command::new("cmd").arg("/C").raw_arg(script).creation_flags(CREATE_NO_WINDOW).spawn() {
             log::warn!("update: couldn't run the update: {e}");
         }
     }

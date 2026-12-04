@@ -1810,8 +1810,10 @@ impl eframe::App for App {
                 }
             }
             let top_y = screen.top() + titlebar::top_margin(14, 42.0) as f32;
+            let right_drawer_open = (self.queue_open || self.details_open) && !self.np_open;
+            let right_margin = if right_drawer_open { 10 } else { 28 };
             egui::CentralPanel::default()
-                .frame(egui::Frame::new().inner_margin(egui::Margin { left: 28, right: 28, top: titlebar::top_margin(14, 42.0), bottom: 0 }))
+                .frame(egui::Frame::new().inner_margin(egui::Margin { left: 28, right: right_margin, top: titlebar::top_margin(14, 42.0), bottom: 0 }))
                 .show(ui, |ui| {
                     ui.scope(|ui| pages::page(self, ui, now));
                 });

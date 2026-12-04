@@ -109,6 +109,39 @@ impl GlassStyle {
         s
     }
 
+    /// Pure frosted glass (Milchglas) blur without lens refraction or bright rim.
+    pub fn frosted(dark: bool, radius: f32) -> Self {
+        if dark {
+            Self {
+                radius,
+                blur: 18.0,
+                tint: [0.07, 0.08, 0.11, 0.58],
+                refraction: 0.0,
+                dispersion: 0.0,
+                rim: 0.0,
+                dark_edge: 0.0,
+                saturation: 1.22,
+                face_lo: 0.0,
+                face_hi: 1.0,
+                brightness: 0.0,
+            }
+        } else {
+            Self {
+                radius,
+                blur: 18.0,
+                tint: [0.96, 0.97, 0.99, 0.68],
+                refraction: 0.0,
+                dispersion: 0.0,
+                rim: 0.0,
+                dark_edge: 0.0,
+                saturation: 1.15,
+                face_lo: 0.0,
+                face_hi: 1.0,
+                brightness: 0.0,
+            }
+        }
+    }
+
     /// Crystal-clear lifted lens thumb (used by switches and sliders).
     #[allow(dead_code)]
     pub fn thumb(dark: bool, radius: f32) -> Self {
