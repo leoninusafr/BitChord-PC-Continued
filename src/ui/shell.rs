@@ -1283,7 +1283,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let bar_corners = egui::CornerRadius { nw: 12, ne: 12, sw: 0, se: 0 };
     let dark = !theme::light();
     if let Some(glass) = &app.glass {
-        let style = if app.liquid_glass { crate::glass::GlassStyle::panel(dark, 12.0) } else { crate::glass::GlassStyle::frosted(dark, 12.0) };
+        let style = if app.liquid_glass { crate::glass::GlassStyle::panel(dark, -12.0) } else { crate::glass::GlassStyle::frosted(dark, -12.0) };
         glass.paint(ui.painter(), full, style, dark);
         ui.painter().hline(full.left() + 12.0..=full.right() - 12.0, full.top(), egui::Stroke::new(1.0, theme::glass(0.08)));
     } else {

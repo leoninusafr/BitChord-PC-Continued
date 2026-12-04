@@ -114,13 +114,13 @@ impl GlassStyle {
         if dark {
             Self {
                 radius,
-                blur: 18.0,
-                tint: [0.07, 0.08, 0.11, 0.58],
+                blur: 14.0,
+                tint: [0.08, 0.09, 0.12, 0.72],
                 refraction: 0.0,
                 dispersion: 0.0,
                 rim: 0.0,
                 dark_edge: 0.0,
-                saturation: 1.22,
+                saturation: 1.15,
                 face_lo: 0.0,
                 face_hi: 1.0,
                 brightness: 0.0,
@@ -128,13 +128,13 @@ impl GlassStyle {
         } else {
             Self {
                 radius,
-                blur: 18.0,
-                tint: [0.96, 0.97, 0.99, 0.68],
+                blur: 14.0,
+                tint: [0.95, 0.96, 0.98, 0.78],
                 refraction: 0.0,
                 dispersion: 0.0,
                 rim: 0.0,
                 dark_edge: 0.0,
-                saturation: 1.15,
+                saturation: 1.10,
                 face_lo: 0.0,
                 face_hi: 1.0,
                 brightness: 0.0,
@@ -269,22 +269,19 @@ vec3 sample_blur(vec2 px, float radius) {
   if (radius < 0.75) {
     return TEX(u_backdrop, uv_center).rgb;
   }
-  vec2 step1 = vec2(radius * 0.45) / u_screen;
-  vec2 step2 = vec2(radius * 0.95) / u_screen;
-  vec3 acc = TEX(u_backdrop, uv_center).rgb * 0.20;
-  acc += TEX(u_backdrop, clamp(uv_center + vec2( step1.x,  step1.y), u_copy_uv.xy, u_copy_uv.zw)).rgb * 0.10;
-  acc += TEX(u_backdrop, clamp(uv_center + vec2(-step1.x,  step1.y), u_copy_uv.xy, u_copy_uv.zw)).rgb * 0.10;
-  acc += TEX(u_backdrop, clamp(uv_center + vec2( step1.x, -step1.y), u_copy_uv.xy, u_copy_uv.zw)).rgb * 0.10;
-  acc += TEX(u_backdrop, clamp(uv_center + vec2(-step1.x, -step1.y), u_copy_uv.xy, u_copy_uv.zw)).rgb * 0.10;
-  acc += TEX(u_backdrop, clamp(uv_center + vec2( step2.x,  0.0),     u_copy_uv.xy, u_copy_uv.zw)).rgb * 0.075;
-  acc += TEX(u_backdrop, clamp(uv_center + vec2(-step2.x,  0.0),     u_copy_uv.xy, u_copy_uv.zw)).rgb * 0.075;
-  acc += TEX(u_backdrop, clamp(uv_center + vec2( 0.0,      step2.y), u_copy_uv.xy, u_copy_uv.zw)).rgb * 0.075;
-  acc += TEX(u_backdrop, clamp(uv_center + vec2( 0.0,     -step2.y), u_copy_uv.xy, u_copy_uv.zw)).rgb * 0.075;
-  acc += TEX(u_backdrop, clamp(uv_center + vec2( step2.x * 0.7,  step2.y * 0.7), u_copy_uv.xy, u_copy_uv.zw)).rgb * 0.025;
-  acc += TEX(u_backdrop, clamp(uv_center + vec2(-step2.x * 0.7,  step2.y * 0.7), u_copy_uv.xy, u_copy_uv.zw)).rgb * 0.025;
-  acc += TEX(u_backdrop, clamp(uv_center + vec2( step2.x * 0.7, -step2.y * 0.7), u_copy_uv.xy, u_copy_uv.zw)).rgb * 0.025;
-  acc += TEX(u_backdrop, clamp(uv_center + vec2(-step2.x * 0.7, -step2.y * 0.7), u_copy_uv.xy, u_copy_uv.zw)).rgb * 0.025;
-  return acc;
+  vec3 acc = vec3(0.0);
+  float wsum = 0.0;
+  float jitter = fract(sin(dot(px, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
+  for (int i = 0; i < 24; i++) {
+    float fi = float(i);
+    float r = sqrt((fi + 0.5) / 24.0) * radius;
+    float a = fi * 2.39996323 + jitter;
+    vec2 ofs = vec2(cos(a), sin(a)) * r / u_screen;
+    float w = exp(-1.5 * (fi + 0.5) / 24.0);
+    acc += TEX(u_backdrop, clamp(uv_center + ofs, u_copy_uv.xy, u_copy_uv.zw)).rgb * w;
+    wsum += w;
+  }
+  return acc / max(wsum, 0.001);
 }
 
 void main() {
@@ -293,7 +290,11 @@ void main() {
   vec2 half_sz = max((u_rect.zw - u_rect.xy) * 0.5, vec2(1.0));
   vec2 p = frag_px - center;
 
-  float r = min(u_radius, min(half_sz.x, half_sz.y));
+  float r_abs = abs(u_radius);
+  float r = min(r_abs, min(half_sz.x, half_sz.y));
+  if (u_radius < 0.0 && p.y < 0.0) {
+    r = 0.0;
+  }
   vec3 sdf = (r > 0.5)
     ? sd_squircle(p, half_sz, vec2(r), 2.65)
     : vec3(max(abs(p.x) - half_sz.x, abs(p.y) - half_sz.y), 0.0, p.y >= 0.0 ? 1.0 : -1.0);
