@@ -2485,6 +2485,12 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
             toggle(ui, &mut app.autoplay, "Autoplay");
         });
         divider(ui);
+        setting_row(ui, "Anti-AI filter", Some("Hide AI-generated covers, Suno/Udio slop, and known AI bands from search & autoplay (via community blocklist)."), |ui| {
+            if toggle(ui, &mut app.anti_ai_filter, "Anti-AI filter").changed() {
+                app.backend.set_anti_ai(app.anti_ai_filter);
+            }
+        });
+        divider(ui);
         setting_row(ui, "Volume normalization", Some("Turn loud songs down to the same level, like YouTube Music does."), |ui| {
             if toggle(ui, &mut app.normalize, "Volume normalization").changed() {
                 app.audio.set_normalize(app.normalize);

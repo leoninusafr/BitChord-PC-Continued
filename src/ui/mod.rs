@@ -418,6 +418,7 @@ pub struct App {
     /// Times the current song was reopened after its download failed.
     recoveries: u32,
     autoplay: bool,
+    pub anti_ai_filter: bool,
     /// Turn loud tracks down to YouTube's loudness target.
     normalize: bool,
     log_volume: bool,
@@ -690,6 +691,8 @@ impl App {
             let b = backend.clone();
             crate::transfer::Transfer::new(backend.data_dir(), Arc::new(move || b.wake()))
         };
+        let anti_ai_filter = get("anti_ai_filter").is_none_or(|v| v == "1");
+        backend.set_anti_ai(anti_ai_filter);
         let mut app = Self {
             backend,
             audio,
@@ -758,6 +761,7 @@ impl App {
             skip_streak: 0,
             recoveries: 0,
             autoplay: get("autoplay").is_none_or(|v| v == "1"),
+            anti_ai_filter,
             normalize: get("normalize").is_none_or(|v| v == "1"),
             log_volume: get("log_volume").is_none_or(|v| v == "1"),
             high_quality: get("high_quality").is_none_or(|v| v == "1"),
@@ -1901,6 +1905,7 @@ impl eframe::App for App {
         storage.set_string("repeat", repeat.into());
         let b = |v: bool| if v { "1" } else { "0" }.to_owned();
         storage.set_string("autoplay", b(self.autoplay));
+        storage.set_string("anti_ai_filter", b(self.anti_ai_filter));
         storage.set_string("recent_searches", serde_json::to_string(&self.recent_searches).unwrap_or_default());
         storage.set_string("jam_name", self.jam.name.clone());
         let cache = self.logged_in.then(|| AccountCache {

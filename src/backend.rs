@@ -483,6 +483,8 @@ pub struct Backend {
     /// video and whether the account has Premium (which gets YouTube's own pairs). One
     /// cell each, so a prefetch and the play of the same video share a lookup.
     songs: Arc<std::sync::Mutex<std::collections::HashMap<String, SongCell>>>,
+    anti_ai: Arc<std::sync::atomic::AtomicBool>,
+    ai_artists: Arc<std::sync::RwLock<std::collections::HashSet<String>>>,
 }
 
 impl Backend {
@@ -509,9 +511,42 @@ impl Backend {
         {
             log::warn!("proxy relay: {e:#}");
         }
-        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), hires: Default::default(), atmos: Default::default(), reverted: Default::default(), songs: Default::default() };
+        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), hires: Default::default(), atmos: Default::default(), reverted: Default::default(), songs: Default::default(), anti_ai: Arc::new(std::sync::atomic::AtomicBool::new(true)), ai_artists: Default::default() };
         backend.keep_signed_in();
+        backend.load_ai_blocklist();
         Ok(backend)
+    }
+
+    pub fn set_anti_ai(&self, on: bool) {
+        self.anti_ai.store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn load_ai_blocklist(&self) {
+        let slot = self.ai_artists.clone();
+        self.rt.spawn(async move {
+            let Ok(resp) = crate::proxy::http()
+                .get("https://raw.githubusercontent.com/CennoxX/spotify-ai-blocker/refs/heads/main/SpotifyAiArtists.csv")
+                .timeout(std::time::Duration::from_secs(12))
+                .send()
+                .await
+            else {
+                return;
+            };
+            let Ok(text) = resp.text().await else { return };
+            let mut set = std::collections::HashSet::new();
+            for line in text.lines().skip(1) {
+                if let Some((name, _)) = line.rsplit_once(',') {
+                    let clean = name.trim().trim_matches('"').to_lowercase();
+                    if clean.len() >= 3 {
+                        set.insert(clean);
+                    }
+                }
+            }
+            if !set.is_empty() {
+                log::info!("anti-ai: loaded {} community-blocked AI artists", set.len());
+                *slot.write().unwrap() = set;
+            }
+        });
     }
 
     /// Refresh the session's cookies every few minutes, as an open YouTube tab does:
@@ -776,8 +811,11 @@ impl Backend {
                     let song = self.song_version(&seed, song_of.as_ref(), PREFETCH_SONG_WAIT).await;
                     let from = song.as_ref().map_or(&seed, |s| &s.id);
                     let mut tracks = ytm::radio(api, from, false, 50).await?;
+                    let filter_ai = self.anti_ai.load(std::sync::atomic::Ordering::Relaxed);
+                    let ai_set = self.ai_artists.read().unwrap();
                     // The radio starts with its seed, which is playing already.
-                    tracks.retain(|t| t.id != *from && !t.music_video && !is_ai_slop(t));
+                    tracks.retain(|t| t.id != *from && !t.music_video && (!filter_ai || !is_ai_slop(t, &ai_set)));
+                    drop(ai_set);
                     // Keep tracks that share an artist with the seed song near the front so autoplay drifts less.
                     let seed_artists: std::collections::HashSet<String> = song_of
                         .as_ref()
@@ -813,7 +851,9 @@ impl Backend {
                 }
                 Req::RecommendPlaylist { playlist_id, seed } => {
                     let mut tracks = ytm::radio(api, &seed, false, 20).await?;
-                    tracks.retain(|t| t.id != seed && !t.music_video && !is_ai_slop(t));
+                    let filter_ai = self.anti_ai.load(std::sync::atomic::Ordering::Relaxed);
+                    let ai_set = self.ai_artists.read().unwrap();
+                    tracks.retain(|t| t.id != seed && !t.music_video && (!filter_ai || !is_ai_slop(t, &ai_set)));
                     Resp::PlaylistRecommendations { playlist_id, tracks }
                 }
                 Req::PlayCollection { target } => {
@@ -935,10 +975,12 @@ impl Backend {
         );
         let mut tracks = Vec::new();
         let mut seen = std::collections::HashSet::new();
+        let filter_ai = self.anti_ai.load(std::sync::atomic::Ordering::Relaxed);
+        let ai_set = self.ai_artists.read().unwrap();
         for group in [t_all, t, t_clean, Ok(t_lyrics)] {
             if let Ok(list) = group {
                 for tr in list {
-                    if !tr.music_video && !is_ai_slop(&tr) && seen.insert(tr.id.clone()) {
+                    if !tr.music_video && (!filter_ai || !is_ai_slop(&tr, &ai_set)) && seen.insert(tr.id.clone()) {
                         tracks.push(tr);
                     }
                 }
@@ -1853,9 +1895,9 @@ pub fn art_url(t: &Track) -> Option<String> {
     model::pick(&t.thumbs, 120).map(|u| sized(u, 544))
 }
 
-/// Heuristic Anti-AI filter (inspired by Spicetify no-ai-slop): detects AI covers,
-/// Suno/Udio uploads, and AI-generated slop in search & radio results.
-fn is_ai_slop(t: &Track) -> bool {
+/// Heuristic + community blocklist Anti-AI filter (inspired by Spicetify Spotify-AI-Band-Blocker /
+/// CennoxX/spotify-ai-blocker): detects AI covers, Suno/Udio uploads, and community-flagged AI bands.
+fn is_ai_slop(t: &Track, ai_artists: &std::collections::HashSet<String>) -> bool {
     const MARKERS: &[&str] = &[
         "ai cover",
         "ai version",
@@ -1878,7 +1920,10 @@ fn is_ai_slop(t: &Track) -> bool {
     if MARKERS.iter().any(|m| title.contains(m) || artist.contains(m) || album.contains(m)) {
         return true;
     }
-    matches!(artist.trim(), "suno" | "udio" | "ai music" | "ai covers" | "ai generated")
+    if matches!(artist.trim(), "suno" | "udio" | "ai music" | "ai covers" | "ai generated") {
+        return true;
+    }
+    t.artists.iter().any(|a| ai_artists.contains(&a.name.trim().to_lowercase()))
 }
 
 fn clean_search_query(query: &str) -> String {
