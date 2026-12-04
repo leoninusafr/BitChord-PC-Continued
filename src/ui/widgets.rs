@@ -382,6 +382,10 @@ fn steady_url(ctx: &egui::Context, base: &str, px: u32) -> String {
 /// Liked Music gradient cover (YouTube Music inspired: deep purple at the top fading to warm rose-pink at the bottom)
 /// with a crisp white vector heart replacing the old thumbs-up icon.
 pub fn paint_liked_cover(ui: &Ui, rect: Rect, radius: f32) {
+    paint_liked_cover_zoom(ui, rect, radius, 1.0);
+}
+
+pub fn paint_liked_cover_zoom(ui: &Ui, rect: Rect, radius: f32, zoom: f32) {
     if !ui.is_rect_visible(rect) {
         return;
     }
@@ -426,7 +430,7 @@ pub fn paint_liked_cover(ui: &Ui, rect: Rect, radius: f32) {
     }
     ui.painter().add(egui::Shape::mesh(mesh));
     ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, theme::glass(0.18)), egui::StrokeKind::Inside);
-    let heart_size = (rect.width() * 0.38).clamp(16.0, 92.0);
+    let heart_size = (rect.width() * 0.38).clamp(16.0, 92.0) * zoom;
     super::glyphs::draw(ui, rect.center(), heart_size, super::glyphs::HEART_FILLED, Color32::WHITE);
 }
 
@@ -642,10 +646,11 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
         || c.title.eq_ignore_ascii_case("Liked Music")
         || c.title.eq_ignore_ascii_case("Lieblingssongs")
         || matches!(&c.target, Target::Playlist(id) if id == "LM");
+    let zoom = 1.0 + 0.05 * h * theme::hover_k();
     if is_liked {
-        paint_liked_cover(ui, img, radius);
+        paint_liked_cover_zoom(ui, img, radius, zoom);
     } else {
-        paint_cover(ui, img, &c.thumbs, radius, 1.0 + 0.05 * h * theme::hover_k());
+        paint_cover(ui, img, &c.thumbs, radius, zoom);
     }
     if h > 0.0 && !c.round {
         ui.painter().rect_filled(img, radius, theme::shade(0.20 * h));

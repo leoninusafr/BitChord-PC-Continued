@@ -108,13 +108,55 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
     // Header: on the window buttons' line, when the app draws them.
     let lift = 20.0 - f32::from(super::titlebar::top_margin(20, 44.0));
     let header = Rect::from_min_size(area.min - vec2(0.0, if app.fullscreen { 0.0 } else { lift }), vec2(area.width(), 44.0));
-    let mut hui = ui.new_child(egui::UiBuilder::new().max_rect(header).layout(egui::Layout::left_to_right(egui::Align::Center)));
-    // The player's own close, top left; the window buttons keep the top right.
-    if icon_button(&mut hui, icon::CHEVRON_DOWN, 22.0, "Close now playing", false).clicked() {
+
+    // Track recent mouse movement so the top-left close arrow only shows when active or nearby.
+    let (moved, hover_pos) = ui.input(|i| (i.pointer.delta().length_sq() > 0.5, i.pointer.hover_pos()));
+    let move_id = egui::Id::unique("np-mouse-move");
+    let last_move = if moved {
+        ui.ctx().data_mut(|d| d.insert_temp(move_id, now));
+        now
+    } else {
+        ui.ctx().data(|d| d.get_temp::<f64>(move_id).unwrap_or(-10.0))
+    };
+    let near_tl = hover_pos.is_some_and(|p| p.x < area.left() + 140.0 && p.y < header.bottom() + 40.0);
+    let tl_vis = theme::anim_bool(ui.ctx(), "np-top-close-vis", (now - last_move) < 2.2 || near_tl, 0.22);
+
+    // Bottom-left empty area: clicking closes/minimizes Now Playing & fullscreen; hovering reveals a close button.
+    let bl_zone = Rect::from_min_max(pos2(area.left(), area.bottom() - 78.0), pos2(area.left() + (area.width() * 0.40).min(400.0), area.bottom()));
+    let near_bl = hover_pos.is_some_and(|p| bl_zone.contains(p));
+    let bl_vis = theme::anim_bool(ui.ctx(), "np-bl-close-vis", near_bl, 0.20);
+    let bl_bg = ui.interact(bl_zone, ui.scope_id().with("np-bl-close-bg"), Sense::click());
+    if bl_bg.clicked() {
         app.np_open = false;
         if app.fullscreen {
             app.set_fullscreen(ui.ctx(), false);
         }
+    }
+    if bl_vis > 0.02 {
+        let bl_btn_r = Rect::from_min_size(pos2(area.left(), area.bottom() - 36.0), Vec2::splat(36.0));
+        let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(bl_btn_r).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        bui.multiply_opacity(bl_vis);
+        let tip = if app.fullscreen { "Close fullscreen / now playing" } else { "Close now playing" };
+        if icon_button(&mut bui, icon::CHEVRON_DOWN, 22.0, tip, false).clicked() {
+            app.np_open = false;
+            if app.fullscreen {
+                app.set_fullscreen(ui.ctx(), false);
+            }
+        }
+    }
+
+    let mut hui = ui.new_child(egui::UiBuilder::new().max_rect(header).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    // The player's own close, top left; the window buttons keep the top right.
+    if tl_vis > 0.02 {
+        hui.scope(|hui| {
+            hui.multiply_opacity(tl_vis);
+            if icon_button(hui, icon::CHEVRON_DOWN, 22.0, "Close now playing", false).clicked() {
+                app.np_open = false;
+                if app.fullscreen {
+                    app.set_fullscreen(ui.ctx(), false);
+                }
+            }
+        });
     }
     hui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.add_space(super::titlebar::right_gap(ui.ctx(), ui.max_rect(), 0.0));

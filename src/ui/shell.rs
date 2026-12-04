@@ -193,7 +193,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space(if collapsed { 4.0 } else { 8.0 });
-        let btn_w = if collapsed { 40.0 } else { 52.0 };
+        let btn_w = 48.0;
         let (r, resp) = ui.allocate_exact_size(vec2(btn_w, 32.0), Sense::click());
         let tip = if collapsed { "Expand sidebar" } else { "Collapse sidebar" };
         let resp = named(resp, tip).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
@@ -203,7 +203,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             ui.painter().rect_filled(r, 8.0, theme::glass(0.10 * lh));
         }
         let logo_alpha = if collapsed { 0.90 } else { a };
-        let mark_r = Rect::from_center_size(pos2(r.left() + if collapsed { 14.0 } else { 16.0 }, r.center().y), vec2(26.0, 18.0));
+        let mark_r = Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), vec2(26.0, 18.0));
         mark(ui, mark_r, theme::with_alpha(theme::text(), logo_alpha));
         if lh > 0.02 {
             let chevron = if collapsed { icon::CHEVRON_RIGHT } else { icon::CHEVRON_LEFT };
