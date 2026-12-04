@@ -1424,7 +1424,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
         named(resp, name).on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand)
     };
 
-    let ty = full.top() + 27.0;
+    let ty = full.top() + 31.0;
 
     // Shuffle Button (Spotify style: boolean toggle with indicator dot, enlarged to 22px)
     let shuffle_on = app.shuffle_mode();
@@ -1554,7 +1554,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     };
     let pos = app.seek_drag.unwrap_or(smooth).min(total.max(0.0));
 
-    let sy = full.bottom() - 20.0;
+    let sy = full.bottom() - 17.0;
     let seek_w = (center_rect.width() - 96.0).clamp(100.0, 560.0);
     let sx0 = mid - seek_w / 2.0;
     let sx1 = mid + seek_w / 2.0;
@@ -1565,9 +1565,9 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     sresp.widget_info(|| egui::WidgetInfo::slider(total > 0.0 && !held, pos as f64, "Seek"));
     let active_seek = total > 0.0 && !held && (sresp.hovered() || sresp.dragged());
     let focus = crate::glass::spring_val(&ctx, "bar-seek-h", if active_seek { 1.0 } else { 0.0 }, crate::glass::Tuning::SNAP).clamp(0.0, 1.0);
-    let lift = crate::glass::spring_val(&ctx, "bar-seek-lift", if total > 0.0 && !held && sresp.dragged() { 1.0 } else { 0.0 }, crate::glass::Tuning::PRESS).clamp(0.0, 1.0);
     let thick = 4.0 + 4.0 * focus;
     let line_r = Rect::from_min_max(pos2(sx0, sy - thick / 2.0), pos2(sx1, sy + thick / 2.0));
+    let r_cap = (thick / 2.0).round() as u8;
     ui.painter().rect_filled(line_r, thick / 2.0, Color32::from_white_alpha(38));
 
     // Automix: the handoff window tints to the song's colour with its start ticked, so
@@ -1579,20 +1579,48 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
         let tick = Rect::from_min_size(pos2(edge - 1.0, line_r.top()), vec2(2.0, thick));
         ui.painter().rect_filled(tick, 1.0, theme::with_alpha(accent, 0.9));
     }
+
     let frac = if total > 0.0 { (pos / total).clamp(0.0, 1.0) } else { 0.0 };
-    if frac > 0.0 {
-        let fill = theme::lerp_color(Color32::from_white_alpha(163), Color32::from_white_alpha(240), focus);
-        ui.painter().rect_filled(Rect::from_min_size(line_r.min, vec2(line_r.width() * frac, thick)), thick / 2.0, fill);
+    let hover_frac = if active_seek {
+        ui.input(|i| i.pointer.hover_pos())
+            .map(|p| ((p.x - sx0) / (sx1 - sx0)).clamp(0.0, 1.0))
+    } else {
+        None
+    };
+
+    // Light-gray hover preview bar showing where a click will seek to (flat-cut on the right)
+    if let Some(hf) = hover_frac && hf > 0.0 {
+        let h_corners = if hf > 0.995 {
+            egui::CornerRadius::same(r_cap)
+        } else {
+            egui::CornerRadius { nw: r_cap, sw: r_cap, ne: 0, se: 0 }
+        };
+        ui.painter().rect_filled(
+            Rect::from_min_size(line_r.min, vec2(line_r.width() * hf, thick)),
+            h_corners,
+            Color32::from_white_alpha(90),
+        );
     }
-    if total > 0.0 && !held && focus > 0.08 {
-        let thumb_x = sx0 + (sx1 - sx0) * frac;
-        let thumb_w = egui::lerp(18.0..=30.0, lift) * focus;
-        let thumb_h = egui::lerp(13.0..=20.0, lift) * focus;
-        let thumb_r = Rect::from_center_size(pos2(thumb_x, sy), vec2(thumb_w, thumb_h));
-        ui.painter().rect_filled(thumb_r.translate(vec2(0.0, 1.0 + lift)), thumb_h * 0.5, theme::shade(0.28 * focus));
-        if !crate::glass::paint_glass(ui, thumb_r, crate::glass::GlassStyle::thumb(!theme::light(), thumb_h * 0.5)) {
-            ui.painter().rect_filled(thumb_r, thumb_h * 0.5, theme::with_alpha(Color32::WHITE, focus));
-        }
+
+    // Active played bar: rounded on the outer left edge, flat-cut at the current playback position
+    if frac > 0.0 {
+        let fill = theme::lerp_color(Color32::from_white_alpha(175), Color32::from_white_alpha(245), focus);
+        let f_corners = if frac > 0.995 {
+            egui::CornerRadius::same(r_cap)
+        } else {
+            egui::CornerRadius { nw: r_cap, sw: r_cap, ne: 0, se: 0 }
+        };
+        ui.painter().rect_filled(Rect::from_min_size(line_r.min, vec2(line_r.width() * frac, thick)), f_corners, fill);
+    }
+
+    // Subtle cursor marker when hovering behind the current playback position
+    if let Some(hf) = hover_frac && hf < frac && hf > 0.0 {
+        let hx = sx0 + (sx1 - sx0) * hf;
+        ui.painter().rect_filled(
+            Rect::from_min_size(pos2(hx - 1.0, line_r.top()), vec2(2.0, thick)),
+            0.0,
+            Color32::from_black_alpha(110),
+        );
     }
 
     // Timestamps matching fullscreen view (elapsed on left, remaining -X:XX on right)
@@ -1780,35 +1808,51 @@ fn volume_slider_apple(app: &mut App, ui: &mut Ui, slider: Rect, speaker: Rect, 
     let pointer_pos = ui.input(|i| i.pointer.latest_pos());
     let active = vresp.hovered() || vresp.dragged() || (is_down && vresp.contains_pointer());
     let vh = crate::glass::spring_val(&ctx, ui.scope_id().with((salt, "apple-h")), if active { 1.0 } else { 0.0 }, crate::glass::Tuning::SNAP).clamp(0.0, 1.0);
-    let vlift = crate::glass::spring_val(&ctx, ui.scope_id().with((salt, "apple-lift")), if vresp.dragged() || (active && is_down) { 1.0 } else { 0.0 }, crate::glass::Tuning::PRESS).clamp(0.0, 1.0);
 
     // Volume slider geometry: 4.0px idle, 8.0px hover/drag (harmonized with seekbar!)
     let thick = 4.0 + 4.0 * vh;
     let track_r = Rect::from_center_size(slider.center(), vec2(slider.width(), thick));
+    let r_cap = (thick / 2.0).round() as u8;
     ui.painter().rect_filled(track_r, thick / 2.0, theme::glass(0.20));
 
-    // Filled portion: flat junction towards the knob to prevent double-rounding (Option B)
+    // Subtle light-gray hover preview bar showing where a click will set volume
+    let hover_vol = if active {
+        pointer_pos.map(|p| ((p.x - track_r.left()) / track_r.width()).clamp(0.0, 1.0))
+    } else {
+        None
+    };
+    if let Some(hv) = hover_vol && hv > 0.0 {
+        let h_corners = if hv > 0.995 {
+            egui::CornerRadius::same(r_cap)
+        } else {
+            egui::CornerRadius { nw: r_cap, sw: r_cap, ne: 0, se: 0 }
+        };
+        ui.painter().rect_filled(
+            Rect::from_min_size(track_r.min, vec2(track_r.width() * hv, thick)),
+            h_corners,
+            Color32::from_white_alpha(68),
+        );
+    }
+
+    // Filled portion: rounded outer left edge, flat-cut at current volume
     let fill_w = (track_r.width() * vol).clamp(0.0, track_r.width());
     if fill_w > 0.0 {
         let fill = Rect::from_min_size(track_r.min, vec2(fill_w, thick));
-        let r_cap = (thick / 2.0).round() as u8;
-        let fill_corners = if vh > 0.05 {
-            egui::CornerRadius { nw: r_cap, sw: r_cap, ne: 0, se: 0 }
-        } else {
+        let fill_corners = if vol > 0.995 {
             egui::CornerRadius::same(r_cap)
+        } else {
+            egui::CornerRadius { nw: r_cap, sw: r_cap, ne: 0, se: 0 }
         };
         ui.painter().rect_filled(fill, fill_corners, app.accent_color());
     }
-    // Lifted rust-glass lens thumb when hovered / dragged
-    if vh > 0.08 {
-        let knob_x = track_r.left() + fill_w;
-        let thumb_w = egui::lerp(16.0..=26.0, vlift) * vh;
-        let thumb_h = egui::lerp(12.0..=18.0, vlift) * vh;
-        let thumb_r = Rect::from_center_size(pos2(knob_x, track_r.center().y), vec2(thumb_w, thumb_h));
-        ui.painter().rect_filled(thumb_r.translate(vec2(0.0, 1.0 + vlift)), thumb_h * 0.5, theme::shade(0.26 * vh));
-        if !crate::glass::paint_glass(ui, thumb_r, crate::glass::GlassStyle::thumb(!theme::light(), thumb_h * 0.5)) {
-            ui.painter().rect_filled(thumb_r, thumb_h * 0.5, theme::with_alpha(theme::text(), vh));
-        }
+
+    if let Some(hv) = hover_vol && hv < vol && hv > 0.0 {
+        let hx = track_r.left() + track_r.width() * hv;
+        ui.painter().rect_filled(
+            Rect::from_min_size(pos2(hx - 1.0, track_r.top()), vec2(2.0, thick)),
+            0.0,
+            Color32::from_black_alpha(110),
+        );
     }
 
     // Direct click, hold or drag sets volume instantly

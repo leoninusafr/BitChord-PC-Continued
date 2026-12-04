@@ -385,26 +385,46 @@ pub fn paint_liked_cover(ui: &Ui, rect: Rect, radius: f32) {
     if !ui.is_rect_visible(rect) {
         return;
     }
-    ui.painter().rect_filled(rect, radius, Color32::from_rgb(170, 35, 140));
-    let clip_box = rect.intersect(ui.painter().clip_rect());
-    let p = ui.painter().with_clip_rect(clip_box);
-
-    let mut mesh = egui::Mesh::default();
-    // Top: Deep violet purple
+    let r = radius.min(rect.width() * 0.5).min(rect.height() * 0.5);
     let c_top_l = Color32::from_rgb(95, 20, 160);
     let c_top_r = Color32::from_rgb(135, 30, 175);
-    // Bottom: Warm vibrant rose-pink
     let c_bot_l = Color32::from_rgb(225, 40, 120);
     let c_bot_r = Color32::from_rgb(250, 70, 145);
 
-    mesh.colored_vertex(rect.left_top(), c_top_l);
-    mesh.colored_vertex(rect.right_top(), c_top_r);
-    mesh.colored_vertex(rect.left_bottom(), c_bot_l);
-    mesh.colored_vertex(rect.right_bottom(), c_bot_r);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(1, 3, 2);
-    p.add(egui::Shape::mesh(mesh));
+    let grad_at = |p: Pos2| -> Color32 {
+        let u = ((p.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
+        let v = ((p.y - rect.top()) / rect.height().max(1.0)).clamp(0.0, 1.0);
+        let top = theme::lerp_color(c_top_l, c_top_r, u);
+        let bot = theme::lerp_color(c_bot_l, c_bot_r, u);
+        theme::lerp_color(top, bot, v)
+    };
 
+    let mut mesh = egui::Mesh::default();
+    let center = rect.center();
+    mesh.colored_vertex(center, grad_at(center));
+
+    // Perimeter points clockwise: top-left, top-right, bottom-right, bottom-left corners
+    let corners = [
+        (pos2(rect.left() + r, rect.top() + r), std::f32::consts::PI, std::f32::consts::FRAC_PI_2 * 3.0),
+        (pos2(rect.right() - r, rect.top() + r), std::f32::consts::FRAC_PI_2 * 3.0, std::f32::consts::TAU),
+        (pos2(rect.right() - r, rect.bottom() - r), 0.0, std::f32::consts::FRAC_PI_2),
+        (pos2(rect.left() + r, rect.bottom() - r), std::f32::consts::FRAC_PI_2, std::f32::consts::PI),
+    ];
+    let steps = 6usize;
+    let mut ring_count = 0u32;
+    for (cc, a0, a1) in corners {
+        for s in 0..=steps {
+            let a = a0 + (a1 - a0) * (s as f32 / steps as f32);
+            let pt = pos2(cc.x + r * a.cos(), cc.y + r * a.sin());
+            mesh.colored_vertex(pt, grad_at(pt));
+            ring_count += 1;
+        }
+    }
+    for i in 0..ring_count {
+        let next = if i + 1 < ring_count { i + 2 } else { 1 };
+        mesh.add_triangle(0, i + 1, next);
+    }
+    ui.painter().add(egui::Shape::mesh(mesh));
     ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, theme::glass(0.18)), egui::StrokeKind::Inside);
     let heart_size = (rect.width() * 0.38).clamp(16.0, 92.0);
     super::glyphs::draw(ui, rect.center(), heart_size, super::glyphs::HEART_FILLED, Color32::WHITE);

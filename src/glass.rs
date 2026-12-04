@@ -110,6 +110,7 @@ impl GlassStyle {
     }
 
     /// Crystal-clear lifted lens thumb (used by switches and sliders).
+    #[allow(dead_code)]
     pub fn thumb(dark: bool, radius: f32) -> Self {
         if dark {
             Self {
