@@ -283,6 +283,26 @@ impl Updater {
             return Ok(State::UpToDate);
         }
         let version = tag.trim_start_matches('v').to_owned();
+        if let Ok(resp) = http.get(format!("{ALL_RELEASES}?per_page=25")).send().await
+            && let Ok(list) = resp.error_for_status().and_then(|r| Ok(r))
+            && let Ok(releases) = list.json::<Vec<serde_json::Value>>().await
+        {
+            let mut combined = Vec::new();
+            for r in &releases {
+                if r["draft"].as_bool() == Some(true) {
+                    continue;
+                }
+                let r_tag = r["tag_name"].as_str().unwrap_or_default();
+                if newer(r_tag, &current) && !newer(r_tag, tag) {
+                    if let Some(body) = r["body"].as_str().map(str::trim).filter(|b| !b.is_empty()) {
+                        combined.push(format!("### {r_tag}\n{body}"));
+                    }
+                }
+            }
+            if !combined.is_empty() {
+                self.notes.lock().unwrap().insert(version.clone(), Some(combined.join("\n\n---\n\n")));
+            }
+        }
         let portable = portable_dir().is_some();
         let want = asset_name(&version);
         // A release published before its installer was built: nothing to install

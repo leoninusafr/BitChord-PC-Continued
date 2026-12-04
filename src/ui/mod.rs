@@ -1752,7 +1752,7 @@ impl eframe::App for App {
                 .show(ui, |ui| shell::sidebar(self, ui));
 
             let w = res.response.rect.width();
-            if !self.sidebar_collapsed {
+            if !is_collapsed && collapse <= 0.01 {
                 if w < 160.0 {
                     self.sidebar_collapsed = true;
                 } else if w >= 190.0 {
@@ -1788,11 +1788,14 @@ impl eframe::App for App {
             }
             let d = theme::anim_bool(&ctx, "np-details-drawer", self.details_open && !self.np_open, 0.25);
             if d > 0.01 {
-                let target_w = self.details_width.clamp(230.0, 380.0);
-                egui::Panel::right("np-details")
-                    .resizable(true)
-                    .size_range((220.0 * d)..=(380.0 * d))
-                    .default_size(target_w * d)
+                let target_w = self.details_width.clamp(230.0, 480.0);
+                let dp = egui::Panel::right("np-details");
+                let dp = if d < 0.99 {
+                    dp.resizable(false).exact_size(target_w * d)
+                } else {
+                    dp.resizable(true).size_range(220.0..=480.0).default_size(target_w)
+                };
+                let resp = dp
                     .frame(egui::Frame::new()
                         .fill(theme::panel(0.48))
                         .stroke(egui::Stroke::new(1.0, theme::glass(0.12)))
@@ -1800,13 +1803,11 @@ impl eframe::App for App {
                         .outer_margin(egui::Margin { left: 4, right: 0, top: drawer_top, bottom: 0 })
                         .inner_margin(egui::Margin::same(14)))
                     .show_separator_line(false)
-                    .show(ui, |ui| {
-                        let w = ui.available_width();
-                        if w > 180.0 && (d - 1.0).abs() < 0.05 {
-                            self.details_width = w.clamp(230.0, 380.0);
-                        }
-                        details::details_panel(self, ui);
-                    });
+                    .show(ui, |ui| details::details_panel(self, ui));
+                let w = resp.response.rect.width();
+                if d >= 0.99 && w >= 220.0 {
+                    self.details_width = w.clamp(230.0, 480.0);
+                }
             }
             let top_y = screen.top() + titlebar::top_margin(14, 42.0) as f32;
             egui::CentralPanel::default()

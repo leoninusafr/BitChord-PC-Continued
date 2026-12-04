@@ -197,17 +197,17 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         let (r, resp) = ui.allocate_exact_size(vec2(btn_w, 32.0), Sense::click());
         let tip = if collapsed { "Expand sidebar" } else { "Collapse sidebar" };
         let resp = named(resp, tip).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
-        let lh = theme::anim_bool(ui.ctx(), resp.id.with("lh"), resp.hovered(), 0.14);
+        let near = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| r.expand(14.0).contains(p));
+        let lh = theme::anim_bool(ui.ctx(), resp.id.with("lh"), resp.hovered() || near, 0.14);
         if lh > 0.01 {
             ui.painter().rect_filled(r, 8.0, theme::glass(0.10 * lh));
         }
         let logo_alpha = if collapsed { 0.90 } else { a };
         let mark_r = Rect::from_center_size(pos2(r.left() + if collapsed { 14.0 } else { 16.0 }, r.center().y), vec2(26.0, 18.0));
         mark(ui, mark_r, theme::with_alpha(theme::text(), logo_alpha));
-        if lh > 0.02 || collapsed {
+        if lh > 0.02 {
             let chevron = if collapsed { icon::CHEVRON_RIGHT } else { icon::CHEVRON_LEFT };
-            let c_alpha = if collapsed { 0.65 + 0.35 * lh } else { lh };
-            icon_at(ui, pos2(r.right() - 8.0, r.center().y), chevron, 14.0, theme::with_alpha(theme::text(), c_alpha));
+            icon_at(ui, pos2(r.right() - 8.0, r.center().y), chevron, 14.0, theme::with_alpha(theme::text(), lh));
         }
         if resp.clicked() {
             app.sidebar_collapsed = !app.sidebar_collapsed;
