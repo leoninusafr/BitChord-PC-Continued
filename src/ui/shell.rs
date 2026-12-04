@@ -192,7 +192,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     // Logo with Spotify-style hover collapse/expand icon & click to toggle sidebar
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        ui.add_space(if collapsed { 4.0 } else { 8.0 });
+        ui.add_space(6.0);
         let btn_w = 48.0;
         let (r, resp) = ui.allocate_exact_size(vec2(btn_w, 32.0), Sense::click());
         let tip = if collapsed { "Expand sidebar" } else { "Collapse sidebar" };
@@ -580,6 +580,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             if !app.fullscreen {
                 ui.add_space(app.bar_height());
             }
+            widgets::middle_click_autoscroll(ui, egui::Id::unique("sidebar-autoscroll"));
         });
     });
     if let Some(id) = hide {

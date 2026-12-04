@@ -381,6 +381,7 @@ fn details_content(app: &mut App, ui: &mut Ui) {
             }
 
             ui.add_space(20.0 + if app.fullscreen { 0.0 } else { app.bar_height() });
+            super::widgets::middle_click_autoscroll(ui, egui::Id::unique("details-autoscroll"));
         });
 }
 

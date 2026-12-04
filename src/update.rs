@@ -272,10 +272,14 @@ impl Updater {
     async fn run(&self) -> anyhow::Result<State> {
         let http = client()?;
         let feed = std::env::var("YTM_UPDATE_FEED").ok();
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
         let (release, all_list): (serde_json::Value, Option<Vec<serde_json::Value>>) = if let Some(custom) = feed {
             let r = http.get(custom).header("Cache-Control", "no-cache").header("Pragma", "no-cache").send().await?.error_for_status()?.json().await?;
             (r, None)
-        } else if let Ok(resp) = http.get(format!("{ALL_RELEASES}?per_page=25")).header("Cache-Control", "no-cache").header("Pragma", "no-cache").send().await
+        } else if let Ok(resp) = http.get(format!("{ALL_RELEASES}?per_page=25&t={ts}")).header("Cache-Control", "no-cache").header("Pragma", "no-cache").send().await
             && let Ok(ok) = resp.error_for_status()
             && let Ok(list) = ok.json::<Vec<serde_json::Value>>().await
             && let Some(first) = list.iter().find(|r| r["draft"].as_bool() != Some(true) && r["prerelease"].as_bool() != Some(true)).cloned()

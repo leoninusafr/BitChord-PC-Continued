@@ -1404,6 +1404,45 @@ pub fn scroll_bar_rect_above_bar(ui: &Ui, bar_pad: f32) -> Rect {
     Rect::from_min_max(r.min, pos2(r.right(), (r.bottom() - bar_pad).max(r.top() + 40.0)))
 }
 
+/// Browser-style middle-click autoscroll inside any ScrollArea.
+pub fn middle_click_autoscroll(ui: &mut Ui, id: egui::Id) {
+    let ctx = ui.ctx().clone();
+    let view = ui.clip_rect();
+    let (mid_clicked, any_other_down, esc, pointer_pos, dt) = ui.input(|i| {
+        (
+            i.pointer.button_clicked(egui::PointerButton::Middle),
+            i.pointer.primary_pressed() || i.pointer.secondary_pressed(),
+            i.key_pressed(egui::Key::Escape),
+            i.pointer.latest_pos(),
+            i.stable_dt.min(0.05),
+        )
+    });
+    let mut anchor: Option<Pos2> = ctx.data(|d| d.get_temp(id));
+    if anchor.is_some() && (mid_clicked || any_other_down || esc) {
+        anchor = None;
+        ctx.data_mut(|d| d.remove::<Pos2>(id));
+    } else if anchor.is_none() && mid_clicked && let Some(p) = pointer_pos && view.contains(p) {
+        anchor = Some(p);
+        ctx.data_mut(|d| d.insert_temp(id, p));
+    }
+
+    if let Some(orig) = anchor {
+        ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, id));
+        painter.circle_filled(orig, 13.0, theme::panel(0.90));
+        painter.circle_stroke(orig, 13.0, egui::Stroke::new(1.0, theme::glass(0.28)));
+        painter.circle_filled(orig, 2.2, theme::text());
+        if let Some(p) = pointer_pos {
+            let dy = p.y - orig.y;
+            if dy.abs() > 10.0 {
+                let speed = (dy - 10.0 * dy.signum()) * 6.5;
+                ui.scroll_with_delta(vec2(0.0, -speed * dt));
+                ctx.request_repaint();
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod shelf_scroll_tests {
     use super::{shelf_page_starts, shelf_page_target};
