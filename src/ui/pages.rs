@@ -1635,6 +1635,11 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 }
             }
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if pill(ui, "New playlist", Some(icon::LIST_PLUS), false).clicked() {
+                app.actions.push(Action::NewPlaylist(Vec::new()));
+            }
+        });
     });
     ui.add_space(12.0);
     let grid = card_grid;
@@ -1807,40 +1812,15 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                         }
                     }
 
-                    let filter_id = egui::Id::unique("lib-pl-filter");
-                    let mut filter = ui.data(|d| d.get_temp::<u8>(filter_id).unwrap_or(0));
-
-                    ui.horizontal(|ui| {
-                        if pill(ui, "New playlist", None, false).clicked() {
-                            app.actions.push(Action::NewPlaylist(Vec::new()));
-                        }
-                        ui.add_space(14.0);
-
-                        let count_all = unified_cards.len();
-                        let count_ytm = unified_cards.iter().filter(|uc| uc.sources.contains(&super::playlist_sync::SourceKind::YouTubeMusic)).count();
-                        let count_spotify = unified_cards.iter().filter(|uc| uc.sources.contains(&super::playlist_sync::SourceKind::Spotify)).count();
-
-                        for (idx, label) in [
-                            (0, format!("All Playlists ({count_all})")),
-                            (1, format!("YouTube Music ({count_ytm})")),
-                            (2, format!("Spotify ({count_spotify})")),
-                        ] {
-                            if chip(ui, &label, filter == idx).clicked() {
-                                filter = idx;
-                                ui.data_mut(|d| d.insert_temp(filter_id, filter));
+                    if !app.playlist_decisions.is_empty() {
+                        ui.horizontal(|ui| {
+                            if pill(ui, "Reset decisions", Some(icon::ROTATE_CW), false).clicked() {
+                                app.clear_playlist_decisions();
+                                app.toast("Playlist decisions reset.");
                             }
-                        }
-
-                        if !app.playlist_decisions.is_empty() {
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if pill(ui, "Reset decisions", Some(icon::ROTATE_CW), false).clicked() {
-                                    app.clear_playlist_decisions();
-                                    app.toast("Playlist decisions reset.");
-                                }
-                            });
-                        }
-                    });
-                    ui.add_space(14.0);
+                        });
+                        ui.add_space(10.0);
+                    }
 
                     // Render any unresolved conflict resolution banners
                     for conflict in &conflicts {
@@ -1851,16 +1831,9 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                         ui.add_space(6.0);
                     }
 
-                    // Filter cards
-                    let display_cards: Vec<&super::playlist_sync::UnifiedCard> = match filter {
-                        1 => unified_cards.iter().filter(|uc| uc.sources.contains(&super::playlist_sync::SourceKind::YouTubeMusic)).collect(),
-                        2 => unified_cards.iter().filter(|uc| uc.sources.contains(&super::playlist_sync::SourceKind::Spotify)).collect(),
-                        _ => unified_cards.iter().collect(),
-                    };
-
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = vec2(20.0, 22.0);
-                        for uc in display_cards {
+                        for uc in &unified_cards {
                             card(ui, &uc.card, CARD, false, &mut app.actions);
                         }
                     });
