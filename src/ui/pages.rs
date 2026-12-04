@@ -2339,12 +2339,11 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
     } else {
         "Standalone"
     };
-    section_label(ui, "Updates", Some(&format!("v{current} \u{2022} {mode}")));
     settings_card(ui, |ui| {
         let title = match &state {
             State::Ready { version, .. } => format!("Update ready: BitChord v{version}"),
             State::Downloading { version, percent } => format!("Downloading BitChord v{version} ({percent}%)"),
-            _ => format!("BitChord v{current}"),
+            _ => format!("BitChord v{current} ({mode})"),
         };
         let desc = match &state {
             State::Idle => "Automatic in-app updates check for new releases cleanly in the background.",
@@ -2358,47 +2357,62 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
             State::Failed(e) => Some(e.clone()),
             _ => None,
         };
+        ui.add_space(10.0);
         let w = ui.available_width();
-        let text_w = (w - 310.0).max(160.0);
+        let wide = w >= 660.0;
+        let text_w = if wide { (w - 350.0).max(200.0) } else { w };
         let title_g = widgets::galley(ui, &title, theme::semibold(14.5), theme::text(), text_w);
         let desc_g = widgets::galley_wrapped(ui, desc, theme::regular(12.5), theme::text_dim(), text_w, 3);
-        let text_h = title_g.size().y + desc_g.size().y + 3.0;
-        let h = (text_h + 26.0).max(58.0);
-        let (rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
-        let top = rect.center().y - text_h / 2.0;
-        ui.painter().galley(pos2(rect.left(), top), title_g, theme::text());
-        ui.painter().galley(pos2(rect.left(), top + 20.0), desc_g, theme::text_dim());
-        let ctl = Rect::from_min_max(pos2(rect.left() + text_w + 16.0, rect.top()), rect.max);
-        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ctl).layout(egui::Layout::right_to_left(egui::Align::Center)));
-        {
-            let ui = &mut cui;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                match &state {
-                    State::Checking | State::Downloading { .. } => {
-                        ui.spinner();
+        let text_h = title_g.size().y + desc_g.size().y + 4.0;
+        let draw_buttons = |ui: &mut Ui, do_check: &mut bool, do_restart: &mut bool, open_notes: &mut Option<(String, bool)>| {
+            match &state {
+                State::Checking | State::Downloading { .. } => {
+                    ui.spinner();
+                }
+                State::Ready { version, .. } => {
+                    if pill(ui, "Update & Restart", Some(icon::SPARKLES), true).clicked() {
+                        *do_restart = true;
                     }
-                    State::Ready { version, .. } => {
-                        if pill(ui, "Update & Restart", Some(icon::SPARKLES), true).clicked() {
-                            do_restart = true;
-                        }
-                        if pill(ui, "What's new", None, false).clicked() {
-                            open_notes = Some((version.clone(), true));
-                        }
-                    }
-                    State::Idle | State::UpToDate | State::Failed(_) => {
-                        let mut chk = pill(ui, "Check for updates", Some(icon::DOWNLOAD), false);
-                        if let Some(err) = &err_tip {
-                            chk = chk.on_hover_text(err);
-                        }
-                        do_check = chk.clicked();
-                        if pill(ui, "What's new", Some(icon::SPARKLES), false).clicked() {
-                            open_notes = Some((current.clone(), false));
-                        }
+                    if pill(ui, "What's new", Some(icon::SPARKLES), false).clicked() {
+                        *open_notes = Some((version.clone(), true));
                     }
                 }
+                State::Idle | State::UpToDate | State::Failed(_) => {
+                    let mut chk = pill(ui, "Check for updates", Some(icon::DOWNLOAD), false);
+                    if let Some(err) = &err_tip {
+                        chk = chk.on_hover_text(err);
+                    }
+                    *do_check = chk.clicked();
+                    if pill(ui, "What's new", Some(icon::SPARKLES), false).clicked() {
+                        *open_notes = Some((current.clone(), false));
+                    }
+                }
+            }
+        };
+        if wide {
+            let h = text_h.max(42.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+            let top = rect.center().y - text_h / 2.0;
+            let title_h = title_g.size().y;
+            ui.painter().galley(pos2(rect.left(), top), title_g, theme::text());
+            ui.painter().galley(pos2(rect.left(), top + title_h + 4.0), desc_g, theme::text_dim());
+            let ctl = Rect::from_min_max(pos2(rect.left() + text_w + 16.0, rect.top()), rect.max);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(ctl).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                draw_buttons(ui, &mut do_check, &mut do_restart, &mut open_notes);
+            });
+        } else {
+            let (rect, _) = ui.allocate_exact_size(vec2(w, text_h), Sense::hover());
+            let title_h = title_g.size().y;
+            ui.painter().galley(rect.min, title_g, theme::text());
+            ui.painter().galley(pos2(rect.left(), rect.top() + title_h + 4.0), desc_g, theme::text_dim());
+            ui.add_space(10.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                draw_buttons(ui, &mut do_check, &mut do_restart, &mut open_notes);
             });
         }
+        ui.add_space(10.0);
     });
     if do_check && let Some(u) = updater {
         u.force_check();
