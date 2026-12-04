@@ -207,7 +207,8 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         mark(ui, mark_r, theme::with_alpha(theme::text(), logo_alpha));
         if lh > 0.02 {
             let chevron = if collapsed { icon::CHEVRON_RIGHT } else { icon::CHEVRON_LEFT };
-            icon_at(ui, pos2(r.right() - 8.0, r.center().y), chevron, 14.0, theme::with_alpha(theme::text(), lh));
+            let x_ofs = if collapsed { 0.0 } else { -2.0 };
+            icon_at(ui, pos2(r.right() - 8.0 + x_ofs, r.center().y), chevron, 14.0, theme::with_alpha(theme::text(), lh));
         }
         if resp.clicked() {
             app.sidebar_collapsed = !app.sidebar_collapsed;
@@ -317,7 +318,8 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             ui.painter().text(head.left_top() + vec2(8.0, 0.0), Align2::LEFT_TOP, "PLAYLISTS", theme::semibold(11.0), theme::with_alpha(theme::text_faint(), a));
         }
         let bars = if t > 0.0 { egui::scroll_area::ScrollBarVisibility::AlwaysHidden } else { egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded };
-        egui::ScrollArea::vertical().id_salt("sidebar-pl").auto_shrink(false).scroll_bar_visibility(bars).show(ui, |ui| {
+        let bar_pad = if app.fullscreen { 0.0 } else { app.bar_height() };
+        egui::ScrollArea::vertical().id_salt("sidebar-pl").max_height((ui.available_height() - bar_pad).max(60.0)).auto_shrink(false).scroll_bar_visibility(bars).show(ui, |ui| {
             // Last launch's list until the library arrives.
             let Some(playlists) = app.library.as_ref().map(|l| &l.playlists).or(app.sidebar_cache.as_ref()) else {
                 // The spinner animates every frame: give up on a request that never answered.
@@ -574,9 +576,6 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     *slot.lock().unwrap() = Some((src, res));
                 });
             }
-            if !app.fullscreen {
-                ui.add_space(app.bar_height());
-            }
         });
     });
     if let Some(id) = hide {
@@ -679,6 +678,9 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
     }
     let feather = Rect::from_min_max(pos2(glass_rect.left(), glass_rect.bottom()), pos2(glass_rect.right(), glass_rect.bottom() + 14.0));
     vgradient(ui.painter(), feather, theme::shade(0.24), Color32::TRANSPARENT);
+    let side_alpha = app.look().app.sidebar_alpha.clamp(0.0, 1.0).max(0.35);
+    let left_blend = Rect::from_min_max(glass_rect.min, pos2((glass_rect.left() + 28.0).min(glass_rect.right()), glass_rect.bottom()));
+    hgradient(ui.painter(), left_blend, theme::panel(side_alpha), Color32::TRANSPARENT);
     // Block pointer pass-through to scrolled content behind the header, while allowing window dragging.
     ui.interact(glass_rect, ui.scope_id().with("top-bar-scrim"), Sense::hover());
     super::titlebar::drag_area(ui, glass_rect, "top-bar");
@@ -1868,7 +1870,11 @@ pub fn queue_drawer(app: &mut App, ui: &mut Ui) {
 /// Current track plus everything after it. Shared by the drawer and now playing.
 pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
     let rows = super::pages::Rows::new(app, ui.input(|i| i.time));
-    egui::ScrollArea::vertical().id_salt(("queue", salt)).auto_shrink(false).show(ui, |ui| {
+    let mut area = egui::ScrollArea::vertical().id_salt(("queue", salt)).auto_shrink(false);
+    if salt == "drawer" && !app.fullscreen {
+        area = area.max_height((ui.available_height() - app.bar_height()).max(80.0));
+    }
+    area.show(ui, |ui| {
         if app.queue.tracks.is_empty() {
             ui.label(egui::RichText::new("Nothing queued yet").color(theme::text_dim()));
             return;

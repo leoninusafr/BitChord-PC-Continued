@@ -68,8 +68,10 @@ fn details_content(app: &mut App, ui: &mut Ui) {
         app.backend.request(crate::backend::Req::Lyrics(t.clone()));
     }
 
+    let bar_pad = if app.fullscreen { 0.0 } else { app.bar_height() };
     egui::ScrollArea::vertical()
         .id_salt("np-details-scroll")
+        .max_height((ui.available_height() - bar_pad).max(80.0))
         .auto_shrink(false)
         .show(ui, |ui| {
             let width = ui.available_width();

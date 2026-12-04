@@ -1710,22 +1710,13 @@ impl eframe::App for App {
             let side_frame = match app_style.sidebar {
                 SidebarStyle::Glass => egui::Frame::new()
                     .fill(theme::panel(side_alpha.max(0.35)))
-                    .stroke(egui::Stroke::new(1.0, theme::glass(0.10)))
-                    .corner_radius(egui::CornerRadius { nw: 0, ne: 12, se: 0, sw: 0 })
-                    .outer_margin(egui::Margin { left: 0, right: 4, top: 0, bottom: 0 })
                     .inner_margin(side_margin),
                 SidebarStyle::Transparent => egui::Frame::new().inner_margin(side_margin),
                 SidebarStyle::Solid => egui::Frame::new()
                     .fill(look.solid())
-                    .stroke(egui::Stroke::new(1.0, theme::glass(0.10)))
-                    .corner_radius(egui::CornerRadius { nw: 0, ne: 12, se: 0, sw: 0 })
-                    .outer_margin(egui::Margin { left: 0, right: 4, top: 0, bottom: 0 })
                     .inner_margin(side_margin),
                 SidebarStyle::Floating => egui::Frame::new()
                     .fill(theme::panel(side_alpha.max(0.35)))
-                    .stroke(egui::Stroke::new(1.0, theme::glass(0.10)))
-                    .corner_radius(egui::CornerRadius { nw: 0, ne: 12, se: 0, sw: 0 })
-                    .outer_margin(egui::Margin { left: 0, right: 4, top: 0, bottom: 0 })
                     .inner_margin(egui::Margin::symmetric(12, 14)),
             };
             let collapse = shell::sidebar_collapse(self, &ctx);
@@ -1764,15 +1755,15 @@ impl eframe::App for App {
             let collapse = shell::sidebar_collapse(self, &ctx);
             let target_w = self.sidebar_width.clamp(200.0, 420.0);
             if self.sidebar_collapsed || collapse > 0.05 {
-                shell::RAIL_W + (target_w - shell::RAIL_W) * (1.0 - collapse) + 4.0
+                shell::RAIL_W + (target_w - shell::RAIL_W) * (1.0 - collapse)
             } else {
-                self.sidebar_width.clamp(200.0, 420.0) + 4.0
+                self.sidebar_width.clamp(200.0, 420.0)
             }
         } else {
             screen.left()
         };
         if !self.fullscreen && !covered {
-            let drawer_top = (titlebar::top_margin(14, 42.0) + 52).min(127);
+            let drawer_top = (titlebar::top_margin(14, 42.0) + 50).min(127);
             let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
             if q > 0.01 {
                 egui::Panel::right("queue").resizable(false)
