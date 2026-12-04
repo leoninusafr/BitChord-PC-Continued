@@ -302,6 +302,9 @@ void main() {
   float d = sdf.x;
   vec2 n = sdf.yz;
   float cov = smoothstep(0.72, -0.72, d);
+  if (u_dark_edge < -0.5) {
+    cov *= smoothstep(0.0, -u_dark_edge * u_ppp, frag_px.x - u_rect.x);
+  }
   if (cov <= 0.001) {
     discard;
   }

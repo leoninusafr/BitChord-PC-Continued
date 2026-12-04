@@ -54,7 +54,6 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
     let bar_pad = if app.fullscreen { 0.0 } else { app.bar_height() };
     let mut area = egui::ScrollArea::vertical()
         .id_salt(("page", &page))
-        .max_height((ui.available_height() - bar_pad).max(100.0))
         .auto_shrink(false)
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible);
     // Dev hook: YTM_SCROLL=<px> pins the page scroll, for screenshots of lower sections.
@@ -76,11 +75,11 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
             Page::Transfer => super::transfer::page(app, ui, now),
             Page::Jam => super::jam::page(app, ui),
         }
-        // Extra bottom spacing so content doesn't end abruptly at the bottom edge.
+        // Extra bottom spacing so content scrolls cleanly behind the overlaid player bar.
         if page == Page::Settings {
-            ui.add_space(16.0);
+            ui.add_space(16.0 + bar_pad);
         } else {
-            ui.add_space(24.0);
+            ui.add_space(40.0 + bar_pad);
         }
     });
     selection_bar(app, ui.ctx(), &page, out.inner_rect);

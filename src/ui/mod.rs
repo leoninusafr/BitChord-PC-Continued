@@ -1701,7 +1701,7 @@ impl eframe::App for App {
             // The top of the window, down to the search box's row: what's on it comes after.
             titlebar::drag_area(ui, egui::Rect::from_min_size(screen.min, egui::vec2(screen.width(), titlebar::HEIGHT)), "main");
         }
-        if !self.fullscreen && !covered {
+        let nav_right = if !self.fullscreen && !covered {
             // The sidebar nav panel sits above the full-width player bar
             use crate::preset::SidebarStyle;
             let side_alpha = app_style.sidebar_alpha.clamp(0.0, 1.0);
@@ -1750,15 +1750,7 @@ impl eframe::App for App {
                     self.sidebar_width = w.clamp(200.0, 420.0);
                 }
             }
-        }
-        let nav_right = if !self.fullscreen && !covered {
-            let collapse = shell::sidebar_collapse(self, &ctx);
-            let target_w = self.sidebar_width.clamp(200.0, 420.0);
-            if self.sidebar_collapsed || collapse > 0.05 {
-                shell::RAIL_W + (target_w - shell::RAIL_W) * (1.0 - collapse)
-            } else {
-                self.sidebar_width.clamp(200.0, 420.0)
-            }
+            res.response.rect.right()
         } else {
             screen.left()
         };
