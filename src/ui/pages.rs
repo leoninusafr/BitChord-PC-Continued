@@ -2362,7 +2362,7 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
                         }
                     }
                     State::Idle | State::UpToDate | State::Failed(_) => {
-                        let mut chk = pill(ui, "Check for updates", Some(icon::ROTATE_CW), false);
+                        let mut chk = pill(ui, "Check for updates", Some(icon::DOWNLOAD), false);
                         if let Some(err) = &err_tip {
                             chk = chk.on_hover_text(err);
                         }

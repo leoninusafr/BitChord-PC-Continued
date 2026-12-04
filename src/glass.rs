@@ -192,7 +192,7 @@ void main() {
   int idx = gl_VertexID;
   vec2 c = vec2(
     (idx == 1 || idx == 2 || idx == 4) ? 1.0 : 0.0,
-    (idx == 2 || idx == 3 || idx == 5) ? 1.0 : 0.0
+    (idx == 2 || idx == 4 || idx == 5) ? 1.0 : 0.0
   );
   gl_Position = vec4(c * 2.0 - 1.0, 0.0, 1.0);
 }
@@ -338,10 +338,12 @@ void main() {
     c = mix(c, toned, ta);
   }
 
-  float body = max(min(min(half_sz.x, half_sz.y) * 0.9, 32.0 * u_ppp), 1.0);
-  float e = 1.0 - smoothstep(0.0, body, depth);
-  c *= 1.0 - 0.14 * e * e * near;
-  c = mix(c, vec3(1.0), 0.10 * e * e * far);
+  if (u_refract > 0.5) {
+    float body = max(min(min(half_sz.x, half_sz.y) * 0.9, 32.0 * u_ppp), 1.0);
+    float e = 1.0 - smoothstep(0.0, body, depth);
+    c *= 1.0 - 0.14 * e * e * near;
+    c = mix(c, vec3(1.0), 0.10 * e * e * far);
+  }
 
   // Dark inner outline for contrast on bright backgrounds
   float edge = gauss(max(depth - 0.18 * u_ppp, 0.0) / max(0.45 * u_ppp, 0.7));

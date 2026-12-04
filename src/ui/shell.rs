@@ -941,11 +941,7 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
         ui.painter().circle_filled(warn_dot, 4.0, Color32::from_rgb(245, 158, 11));
     }
     if resp.clicked() {
-        if sp_issue {
-            app.actions.push(Action::Go(Page::Library(LibTab::Playlists)));
-        } else {
-            app.actions.push(Action::Go(Page::Settings));
-        }
+        app.actions.push(Action::Go(Page::Settings));
     }
 
     if app.loading {
