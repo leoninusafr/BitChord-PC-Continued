@@ -68,8 +68,10 @@ fn details_content(app: &mut App, ui: &mut Ui) {
         app.backend.request(crate::backend::Req::Lyrics(t.clone()));
     }
 
+    let bar_pad = if app.fullscreen { 0.0 } else { app.bar_height() };
     egui::ScrollArea::vertical()
         .id_salt("np-details-scroll")
+        .scroll_bar_rect(super::widgets::scroll_bar_rect_above_bar(ui, bar_pad))
         .auto_shrink(false)
         .show(ui, |ui| {
             let width = ui.available_width();
@@ -378,7 +380,7 @@ fn details_content(app: &mut App, ui: &mut Ui) {
                 app.actions.push(Action::OpenNowPlaying(true));
             }
 
-            ui.add_space(20.0);
+            ui.add_space(20.0 + if app.fullscreen { 0.0 } else { app.bar_height() });
         });
 }
 

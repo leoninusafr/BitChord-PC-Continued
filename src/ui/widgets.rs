@@ -1397,6 +1397,13 @@ pub fn skeleton(ui: &mut Ui, time: f64, rows: usize, card: f32) {
     }
 }
 
+/// Rect for a vertical scrollbar that stops cleanly above `bar_pad` while
+/// allowing the ScrollArea content to keep scrolling behind the frosted player bar.
+pub fn scroll_bar_rect_above_bar(ui: &Ui, bar_pad: f32) -> Rect {
+    let r = ui.available_rect_before_wrap();
+    Rect::from_min_max(r.min, pos2(r.right(), (r.bottom() - bar_pad).max(r.top() + 40.0)))
+}
+
 #[cfg(test)]
 mod shelf_scroll_tests {
     use super::{shelf_page_starts, shelf_page_target};

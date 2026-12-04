@@ -118,13 +118,16 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
     } else {
         ui.ctx().data(|d| d.get_temp::<f64>(move_id).unwrap_or(-10.0))
     };
-    let near_tl = hover_pos.is_some_and(|p| p.x < area.left() + 140.0 && p.y < header.bottom() + 40.0);
-    let tl_vis = theme::anim_bool(ui.ctx(), "np-top-close-vis", (now - last_move) < 2.2 || near_tl, 0.22);
+    let active_mouse = (now - last_move) < 2.2;
+    if active_mouse {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+    }
+    let tl_vis = theme::anim_bool(ui.ctx(), "np-top-close-vis", active_mouse, 0.22);
 
-    // Bottom-left empty area: clicking closes/minimizes Now Playing & fullscreen; hovering reveals a close button.
+    // Bottom-left empty area: clicking closes/minimizes Now Playing & fullscreen; hovering while moving mouse reveals a close button.
     let bl_zone = Rect::from_min_max(pos2(area.left(), area.bottom() - 78.0), pos2(area.left() + (area.width() * 0.40).min(400.0), area.bottom()));
     let near_bl = hover_pos.is_some_and(|p| bl_zone.contains(p));
-    let bl_vis = theme::anim_bool(ui.ctx(), "np-bl-close-vis", near_bl, 0.20);
+    let bl_vis = theme::anim_bool(ui.ctx(), "np-bl-close-vis", active_mouse && near_bl, 0.20);
     let bl_bg = ui.interact(bl_zone, ui.scope_id().with("np-bl-close-bg"), Sense::click());
     if bl_bg.clicked() {
         app.np_open = false;

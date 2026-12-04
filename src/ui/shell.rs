@@ -318,7 +318,8 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             ui.painter().text(head.left_top() + vec2(8.0, 0.0), Align2::LEFT_TOP, "PLAYLISTS", theme::semibold(11.0), theme::with_alpha(theme::text_faint(), a));
         }
         let bars = if t > 0.0 { egui::scroll_area::ScrollBarVisibility::AlwaysHidden } else { egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded };
-        egui::ScrollArea::vertical().id_salt("sidebar-pl").auto_shrink(false).scroll_bar_visibility(bars).show(ui, |ui| {
+        let bar_pad = if app.fullscreen { 0.0 } else { app.bar_height() };
+        egui::ScrollArea::vertical().id_salt("sidebar-pl").scroll_bar_rect(widgets::scroll_bar_rect_above_bar(ui, bar_pad)).auto_shrink(false).scroll_bar_visibility(bars).show(ui, |ui| {
             // Last launch's list until the library arrives.
             let Some(playlists) = app.library.as_ref().map(|l| &l.playlists).or(app.sidebar_cache.as_ref()) else {
                 // The spinner animates every frame: give up on a request that never answered.
@@ -865,7 +866,7 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
             app.suggest_due = Some(now + delay);
 
             if !query.is_empty() && query != app.search_synced {
-                app.search_due = Some(now + 0.25);
+                app.search_due = Some(now + 0.45);
             } else {
                 app.search_due = None;
             }
@@ -1408,6 +1409,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
                     ui.painter().hline(r.x_range(), r.bottom() + 1.5, egui::Stroke::new(1.0, theme::text_dim()));
                 }
                 if resp.clicked() {
+                    app.search_pending = false;
                     app.actions.push(Action::Open(Target::Artist(id.clone())));
                 }
             }
@@ -1875,7 +1877,11 @@ pub fn queue_drawer(app: &mut App, ui: &mut Ui) {
 /// Current track plus everything after it. Shared by the drawer and now playing.
 pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
     let rows = super::pages::Rows::new(app, ui.input(|i| i.time));
-    egui::ScrollArea::vertical().id_salt(("queue", salt)).auto_shrink(false).show(ui, |ui| {
+    let mut area = egui::ScrollArea::vertical().id_salt(("queue", salt)).auto_shrink(false);
+    if salt == "drawer" && !app.fullscreen {
+        area = area.scroll_bar_rect(widgets::scroll_bar_rect_above_bar(ui, app.bar_height()));
+    }
+    area.show(ui, |ui| {
         if app.queue.tracks.is_empty() {
             ui.label(egui::RichText::new("Nothing queued yet").color(theme::text_dim()));
             return;

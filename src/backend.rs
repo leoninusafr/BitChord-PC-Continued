@@ -777,12 +777,43 @@ impl Backend {
                     let from = song.as_ref().map_or(&seed, |s| &s.id);
                     let mut tracks = ytm::radio(api, from, false, 50).await?;
                     // The radio starts with its seed, which is playing already.
-                    tracks.retain(|t| t.id != *from && !t.music_video);
+                    tracks.retain(|t| t.id != *from && !t.music_video && !is_ai_slop(t));
+                    // Keep tracks that share an artist with the seed song near the front so autoplay drifts less.
+                    let seed_artists: std::collections::HashSet<String> = song_of
+                        .as_ref()
+                        .or(song.as_ref())
+                        .map(|s| s.artists.iter().map(|a| a.name.to_lowercase()).collect())
+                        .unwrap_or_default();
+                    if !seed_artists.is_empty() {
+                        let (same, rest): (Vec<_>, Vec<_>) = tracks
+                            .into_iter()
+                            .partition(|t| t.artists.iter().any(|a| seed_artists.contains(&a.name.to_lowercase())));
+                        let mut merged = Vec::with_capacity(same.len() + rest.len());
+                        let (mut si, mut ri) = (same.into_iter(), rest.into_iter());
+                        // Interleave: up to 1 same-artist track every 3 radio tracks so the vibe stays cohesive.
+                        loop {
+                            let mut pushed = false;
+                            for _ in 0..3 {
+                                if let Some(r) = ri.next() {
+                                    merged.push(r);
+                                    pushed = true;
+                                }
+                            }
+                            if let Some(s) = si.next() {
+                                merged.push(s);
+                                pushed = true;
+                            }
+                            if !pushed {
+                                break;
+                            }
+                        }
+                        tracks = merged;
+                    }
                     Resp::Radio { seed, tracks }
                 }
                 Req::RecommendPlaylist { playlist_id, seed } => {
                     let mut tracks = ytm::radio(api, &seed, false, 20).await?;
-                    tracks.retain(|t| t.id != seed && !t.music_video);
+                    tracks.retain(|t| t.id != seed && !t.music_video && !is_ai_slop(t));
                     Resp::PlaylistRecommendations { playlist_id, tracks }
                 }
                 Req::PlayCollection { target } => {
@@ -904,10 +935,10 @@ impl Backend {
         );
         let mut tracks = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        for group in [t, t_clean, t_all, Ok(t_lyrics)] {
+        for group in [t_all, t, t_clean, Ok(t_lyrics)] {
             if let Ok(list) = group {
                 for tr in list {
-                    if !tr.music_video && seen.insert(tr.id.clone()) {
+                    if !tr.music_video && !is_ai_slop(&tr) && seen.insert(tr.id.clone()) {
                         tracks.push(tr);
                     }
                 }
@@ -1820,6 +1851,34 @@ pub fn compact(n: u64) -> String {
 // Larger art URL for the background / now-playing view.
 pub fn art_url(t: &Track) -> Option<String> {
     model::pick(&t.thumbs, 120).map(|u| sized(u, 544))
+}
+
+/// Heuristic Anti-AI filter (inspired by Spicetify no-ai-slop): detects AI covers,
+/// Suno/Udio uploads, and AI-generated slop in search & radio results.
+fn is_ai_slop(t: &Track) -> bool {
+    const MARKERS: &[&str] = &[
+        "ai cover",
+        "ai version",
+        "ai generated",
+        "ai-generated",
+        "ai music",
+        "ai remix",
+        "a.i. cover",
+        "a.i. version",
+        "made with suno",
+        "suno ai",
+        "udio ai",
+        "artificial intelligence",
+        "(ai)",
+        "[ai]",
+    ];
+    let title = t.title.to_lowercase();
+    let artist = t.artist_line().to_lowercase();
+    let album = t.album.as_ref().map(|a| a.name.to_lowercase()).unwrap_or_default();
+    if MARKERS.iter().any(|m| title.contains(m) || artist.contains(m) || album.contains(m)) {
+        return true;
+    }
+    matches!(artist.trim(), "suno" | "udio" | "ai music" | "ai covers" | "ai generated")
 }
 
 fn clean_search_query(query: &str) -> String {

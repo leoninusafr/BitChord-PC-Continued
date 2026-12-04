@@ -55,6 +55,7 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
     let mut area = egui::ScrollArea::vertical()
         .id_salt(("page", &page))
         .auto_shrink(false)
+        .scroll_bar_rect(widgets::scroll_bar_rect_above_bar(ui, bar_pad))
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible);
     // Dev hook: YTM_SCROLL=<px> pins the page scroll, for screenshots of lower sections.
     if let Some(y) = super::dev_var("YTM_SCROLL").and_then(|v| v.parse::<f32>().ok()) {
@@ -555,7 +556,7 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
         return;
     }
 
-    let paint_spotify_track_row = |ui: &mut Ui, t: &crate::transfer::spotify::Track, id_salt: &str, acts: &mut Vec<Action>| {
+    let paint_spotify_track_row = |ui: &mut Ui, t: &crate::transfer::spotify::Track, id_salt: &str, show_badge: bool, acts: &mut Vec<Action>| {
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         let h = theme::anim_bool(ui.ctx(), resp.id.with(id_salt), resp.hovered(), 0.12);
@@ -572,13 +573,15 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
         }
 
         let tx = thumb_r.right() + 14.0;
-        let max_text_w = (rect.right() - tx - 110.0).max(80.0);
-        let title_color = if h > 0.0 { super::transfer::SPOTIFY } else { theme::text() };
+        let max_text_w = (rect.right() - tx - if show_badge { 110.0 } else { 72.0 }).max(80.0);
+        let title_color = if h > 0.0 && show_badge { super::transfer::SPOTIFY } else { theme::text() };
         widgets::text_at(ui, pos2(tx, cy - 17.0), &t.name, theme::semibold(14.5), title_color, max_text_w);
         widgets::text_at(ui, pos2(tx, cy + 2.0), &t.artist_line(), theme::regular(12.0), theme::text_dim(), max_text_w);
 
-        let badge_r = Rect::from_center_size(pos2(rect.right() - 74.0, cy), Vec2::splat(16.0));
-        super::transfer::badge(ui, badge_r);
+        if show_badge {
+            let badge_r = Rect::from_center_size(pos2(rect.right() - 74.0, cy), Vec2::splat(16.0));
+            super::transfer::badge(ui, badge_r);
+        }
 
         if let Some(dur) = t.duration {
             let dur_str = format!("{}:{:02}", dur / 60, dur % 60);
@@ -619,7 +622,7 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
                 ui.label(RichText::new("Tracks").font(theme::bold(18.0)).color(super::transfer::SPOTIFY));
                 ui.add_space(8.0);
                 for t in sp_tracks {
-                    paint_spotify_track_row(ui, t, "sp_sh", &mut app.actions);
+                    paint_spotify_track_row(ui, t, "sp_sh", true, &mut app.actions);
                 }
             }
 
@@ -827,7 +830,7 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
                 }
             }
             UnifiedSong::Spotify(st) => {
-                paint_spotify_track_row(ui, st, id_salt, acts);
+                paint_spotify_track_row(ui, st, id_salt, false, acts);
             }
         }
     };
