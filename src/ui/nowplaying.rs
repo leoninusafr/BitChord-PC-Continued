@@ -169,7 +169,7 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
     let slide = 72.0;
     let right = if lyrics_only {
         // No cover column next to the panel: the artwork fades in from the left as the panel leaves.
-        let px = (art_side(cs, col_art) * ppp) as u32;
+        let px = ((art_side(cs, col_art) * ppp) as u32).max(544);
         if art_vis > 0.001 {
             let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(content));
             cui.multiply_opacity(art_vis);
@@ -190,7 +190,7 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
         };
         let col = Rect::from_min_max(col_art.min.lerp(col_panel.min, glide), col_art.max.lerp(col_panel.max, glide));
         // One image size for the whole glide, the bigger of its two ends.
-        let px = (art_side(cs, col_art).max(art_side(cs, col_panel)) * ppp) as u32;
+        let px = ((art_side(cs, col_art).max(art_side(cs, col_panel)) * ppp) as u32).max(544);
         cover_column(app, ui, col, &track, no_lyrics, now, px);
         if cs.side == Side::Right {
             Rect::from_min_max(content.min, pos2(col_panel.left() - 28.0, content.bottom()))

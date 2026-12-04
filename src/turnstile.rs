@@ -24,7 +24,7 @@ const CHALLENGE: &str = "https://lyrics.api.dacubeking.com/challenge";
 /// How long to wait for an invisible pass before showing the window.
 const SHOW_AFTER: Duration = Duration::from_secs(5);
 /// Give up if nothing happens (e.g. the user ignores a shown challenge).
-const GIVE_UP_AFTER: Duration = Duration::from_secs(120);
+const GIVE_UP_AFTER: Duration = Duration::from_secs(10);
 
 /// The challenge page posts to `window.parent`; at top level that is the page itself,
 /// so forward those messages to the native side.
@@ -125,11 +125,6 @@ fn run(profile_dir: PathBuf) -> anyhow::Result<String> {
                 if waited > GIVE_UP_AFTER {
                     result = Err(anyhow::anyhow!("timed out waiting for verification"));
                     *flow = ControlFlow::Exit;
-                } else if waited > SHOW_AFTER && !window.is_visible() {
-                    // Cloudflare wants an interaction; let the user see the widget.
-                    window.set_inner_size(tao::dpi::LogicalSize::new(360.0, 160.0));
-                    window.set_visible(true);
-                    window.set_focus();
                 }
             }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *flow = ControlFlow::Exit,

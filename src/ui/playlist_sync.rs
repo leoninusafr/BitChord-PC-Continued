@@ -321,18 +321,18 @@ pub fn analyze_playlists(
             let mut c = yt.ytm_card.clone().unwrap();
             if is_unified && has_spotify {
                 let count_str = count.map_or_else(String::new, |n| format!(" • {n} songs"));
-                c.subtitle = format!("Synced (YouTube Music & Spotify){count_str}");
+                c.subtitle = format!("Playlist{count_str}");
             }
             c
         } else if let Some(sp) = spotify_item {
             let entry = sp.spotify_entry.as_ref().unwrap();
             let subtitle = if is_unified && has_ytm {
                 let count_str = count.map_or_else(String::new, |n| format!(" • {n} songs"));
-                format!("Synced (YouTube Music & Spotify){count_str}")
+                format!("Playlist{count_str}")
             } else {
                 sp.count.map_or_else(
-                    || format!("Spotify • {}", entry.owner),
-                    |c| format!("Spotify • {c} songs"),
+                    || format!("Playlist • {}", entry.owner),
+                    |c| format!("Playlist • {c} songs"),
                 )
             };
             let thumbs = crate::ui::transfer::spotify_thumbs(&entry.art);

@@ -2084,7 +2084,7 @@ fn spotify_sync_tab(app: &mut App, ui: &mut Ui, _now: f64) {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(20.0, 22.0);
                     for pl in playlists {
-                        let subtitle = pl.count.map_or_else(|| format!("Spotify • {}", pl.owner), |c| format!("Spotify • {c} songs"));
+                        let subtitle = pl.count.map_or_else(|| format!("Playlist • {}", pl.owner), |c| format!("Playlist • {c} songs"));
                         let c = Card {
                             title: pl.name.clone(),
                             subtitle,

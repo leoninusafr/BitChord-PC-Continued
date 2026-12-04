@@ -189,25 +189,28 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     // Content width when expanded: text keeps its truncation while the panel narrows.
     let _full_w = ui.available_width() + (SIDEBAR_W - RAIL_W) * t;
 
-    // Logo, with the page history and collapse toggle on the same line.
+    // Logo with Spotify-style hover collapse/expand icon & click to toggle sidebar
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space(8.0);
-        let (r, resp) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
-        let logo_alpha = if collapsed { 0.85 } else { a };
-        mark(ui, Rect::from_center_size(r.center(), vec2(30.0, 20.0)), theme::with_alpha(theme::text(), logo_alpha));
-        let resp = named(resp, if collapsed { "Expand sidebar" } else { "Home" }).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let (r, resp) = ui.allocate_exact_size(vec2(52.0, 32.0), Sense::click());
+        let tip = if collapsed { "Expand sidebar" } else { "Collapse sidebar" };
+        let resp = named(resp, tip).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
+        let lh = theme::anim_bool(ui.ctx(), resp.id.with("lh"), resp.hovered(), 0.14);
+        if lh > 0.01 {
+            ui.painter().rect_filled(r, 8.0, theme::glass(0.10 * lh));
+        }
+        let logo_alpha = if collapsed { 0.90 } else { a };
+        let mark_r = Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), vec2(30.0, 20.0));
+        mark(ui, mark_r, theme::with_alpha(theme::text(), logo_alpha));
+        if lh > 0.02 || collapsed {
+            let chevron = if collapsed { icon::CHEVRON_RIGHT } else { icon::CHEVRON_LEFT };
+            let c_alpha = if collapsed { 0.55 + 0.45 * lh } else { lh };
+            icon_at(ui, pos2(r.right() - 10.0, r.center().y), chevron, 15.0, theme::with_alpha(theme::text(), c_alpha));
+        }
         if resp.clicked() {
-            if collapsed {
-                app.sidebar_collapsed = false;
-            } else {
-                app.actions.push(Action::Go(Page::Home));
-            }
+            app.sidebar_collapsed = !app.sidebar_collapsed;
         }
-        if collapsed {
-            resp.on_hover_text("Click to expand sidebar");
-        }
-        // Drifts to the rail's edge as it collapses.
         ui.add_space(((ui.available_width() - 84.0) * (1.0 - t)).max(0.0));
     });
     ui.add_space(14.0);
@@ -289,7 +292,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         _ => None,
     });
     // Room under the list: transfer or updater card if active
-    let bottom_h = if transferring { 88.0 } else if ready.is_some() || downloading.is_some() { 60.0 } else { 8.0 };
+    let bottom_h = if transferring { 88.0 } else if ready.is_some() || downloading.is_some() { 60.0 } else { 0.0 };
     let list_h = (ui.available_height() - bottom_h).max(0.0);
     ui.allocate_ui(vec2(ui.available_width(), list_h), |ui| {
         if !app.logged_in {
@@ -1159,6 +1162,7 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                         if play_resp.clicked() {
                             app.suggestions = Default::default();
                             app.search_focused = false;
+                            ui.ctx().memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id); });
                             app.actions.push(Action::PlayQuery(term.clone()));
                             break;
                         }
@@ -1195,18 +1199,20 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                         if !in_play && (resp.is_pointer_button_down_on() || resp.clicked()) {
                             app.suggestions = Default::default();
                             app.search_focused = false;
+                            ui.ctx().memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id); });
                             app.actions.push(Action::Go(Page::Search(term)));
                             break;
                         }
                     }
                     for (si, st) in sp_hits.iter().enumerate() {
                         let label = format!("{} — {}", st.name, st.artist_line());
-                        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
+                        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
                         let resp = named(resp, &label).on_hover_cursor(egui::CursorIcon::PointingHand);
                         let h = theme::anim_bool(ui.ctx(), resp.id.with(("sp_sug", si)), resp.contains_pointer(), 0.1);
                         ui.painter().rect_filled(r, 8.0, theme::glass(0.08 * h));
-                        icon_at(ui, pos2(r.left() + 20.0, r.center().y), icon::MUSIC, 14.0, theme::text_dim());
-                        widgets::text_at(ui, pos2(r.left() + 42.0, r.center().y - 9.0), &label, theme::semibold(13.5), theme::text(), r.width() - 80.0);
+                        let thumb_r = Rect::from_center_size(pos2(r.left() + 22.0, r.center().y), Vec2::splat(28.0));
+                        widgets::paint_cover(ui, thumb_r, &super::transfer::spotify_thumbs(&st.art), 6.0, 1.0);
+                        widgets::text_at(ui, pos2(r.left() + 44.0, r.center().y - 9.0), &label, theme::semibold(13.5), theme::text(), r.width() - 82.0);
                         let play_center = pos2(r.right() - 22.0, r.center().y);
                         if h > 0.0 {
                             let acc = app.accent_color();
@@ -1221,6 +1227,7 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                         if resp.is_pointer_button_down_on() || resp.clicked() {
                             app.suggestions = Default::default();
                             app.search_focused = false;
+                            ui.ctx().memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id); });
                             app.actions.push(Action::PlaySpotify(st.clone()));
                             break;
                         }
@@ -1264,18 +1271,18 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let full = ui.max_rect();
     let ctx = ui.ctx().clone();
 
-    // Frosted Liquid Glass surface: floating rounded capsule when Liquid Glass is active
-    let bar_corners = egui::CornerRadius { nw: 12, ne: 12, sw: 0, se: 0 };
+    // Floating rounded Frosted Glass capsule with uniform 4-corner rounding
+    let float_r = full.shrink2(vec2(8.0, 4.0));
+    let bar_corners = egui::CornerRadius::same(14);
     if app.liquid_glass
         && let Some(glass) = &app.glass
     {
         let dark = !theme::light();
-        let float_r = full.shrink2(vec2(10.0, 4.0));
-        glass.paint(ui.painter(), float_r, crate::glass::GlassStyle::panel(dark, 18.0), dark);
+        glass.paint(ui.painter(), float_r, crate::glass::GlassStyle::panel(dark, 14.0), dark);
     } else {
-        ui.painter().rect_filled(full, bar_corners, theme::panel(0.40));
-        ui.painter().rect_filled(full, bar_corners, theme::glass(0.06));
-        ui.painter().rect_stroke(full, bar_corners, egui::Stroke::new(1.0, theme::glass(0.12)), egui::StrokeKind::Inside);
+        ui.painter().rect_filled(float_r, bar_corners, theme::panel(0.68));
+        ui.painter().rect_filled(float_r, bar_corners, theme::glass(0.08));
+        ui.painter().rect_stroke(float_r, bar_corners, egui::Stroke::new(1.0, theme::glass(0.15)), egui::StrokeKind::Inside);
     }
 
     let status = app.audio.status.clone();

@@ -1710,26 +1710,26 @@ impl eframe::App for App {
             use crate::preset::SidebarStyle;
             let side_alpha = app_style.sidebar_alpha.clamp(0.0, 1.0);
             // The logo's row is 32 points tall.
-            let side_margin = egui::Margin { left: 14, right: 14, top: titlebar::top_margin(16, 32.0), bottom: 16 };
+            let side_margin = egui::Margin { left: 14, right: 14, top: titlebar::top_margin(16, 32.0), bottom: 4 };
             let side_frame = match app_style.sidebar {
                 SidebarStyle::Glass => egui::Frame::new()
                     .fill(theme::panel(side_alpha.max(0.35)))
                     .stroke(egui::Stroke::new(1.0, theme::glass(0.10)))
                     .corner_radius(egui::CornerRadius { nw: 0, ne: 12, se: 0, sw: 0 })
-                    .outer_margin(egui::Margin { left: 0, right: 4, top: 6, bottom: 0 })
+                    .outer_margin(egui::Margin { left: 0, right: 4, top: 0, bottom: 0 })
                     .inner_margin(side_margin),
                 SidebarStyle::Transparent => egui::Frame::new().inner_margin(side_margin),
                 SidebarStyle::Solid => egui::Frame::new()
                     .fill(look.solid())
                     .stroke(egui::Stroke::new(1.0, theme::glass(0.10)))
                     .corner_radius(egui::CornerRadius { nw: 0, ne: 12, se: 0, sw: 0 })
-                    .outer_margin(egui::Margin { left: 0, right: 4, top: 6, bottom: 0 })
+                    .outer_margin(egui::Margin { left: 0, right: 4, top: 0, bottom: 0 })
                     .inner_margin(side_margin),
                 SidebarStyle::Floating => egui::Frame::new()
                     .fill(theme::panel(side_alpha.max(0.35)))
                     .stroke(egui::Stroke::new(1.0, theme::glass(0.10)))
                     .corner_radius(egui::CornerRadius { nw: 0, ne: 12, se: 0, sw: 0 })
-                    .outer_margin(egui::Margin { left: 0, right: 4, top: 6, bottom: 0 })
+                    .outer_margin(egui::Margin { left: 0, right: 4, top: 0, bottom: 0 })
                     .inner_margin(egui::Margin::symmetric(12, 14)),
             };
             let collapse = shell::sidebar_collapse(self, &ctx);
@@ -1765,6 +1765,7 @@ impl eframe::App for App {
             }
         }
         if !self.fullscreen && !covered {
+            let drawer_top = (titlebar::top_margin(14, 42.0) + 52).min(127);
             let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
             if q > 0.01 {
                 egui::Panel::right("queue").resizable(false)
@@ -1773,8 +1774,8 @@ impl eframe::App for App {
                         .fill(theme::panel(0.48))
                         .stroke(egui::Stroke::new(1.0, theme::glass(0.12)))
                         .corner_radius(egui::CornerRadius { nw: 12, ne: 0, se: 0, sw: 0 })
-                        .outer_margin(egui::Margin { left: 4, right: 0, top: 6, bottom: 0 })
-                        .inner_margin(egui::Margin { left: 14, right: 14, top: titlebar::top_margin(14, 32.0) + 4, bottom: 14 }))
+                        .outer_margin(egui::Margin { left: 4, right: 0, top: drawer_top, bottom: 0 })
+                        .inner_margin(egui::Margin::same(14)))
                     .show_separator_line(false)
                     .show(ui, |ui| shell::queue_drawer(self, ui));
             }
@@ -1789,8 +1790,8 @@ impl eframe::App for App {
                         .fill(theme::panel(0.48))
                         .stroke(egui::Stroke::new(1.0, theme::glass(0.12)))
                         .corner_radius(egui::CornerRadius { nw: 12, ne: 0, se: 0, sw: 0 })
-                        .outer_margin(egui::Margin { left: 4, right: 0, top: 6, bottom: 0 })
-                        .inner_margin(egui::Margin { left: 14, right: 14, top: titlebar::top_margin(14, 32.0) + 4, bottom: 14 }))
+                        .outer_margin(egui::Margin { left: 4, right: 0, top: drawer_top, bottom: 0 })
+                        .inner_margin(egui::Margin::same(14)))
                     .show_separator_line(false)
                     .show(ui, |ui| {
                         let w = ui.available_width();
