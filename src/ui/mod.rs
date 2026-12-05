@@ -1841,13 +1841,12 @@ impl eframe::App for App {
                 egui::pos2(nav_right + 28.0, top_y),
                 egui::pos2(screen.right() - 28.0, top_y + 44.0),
             );
-            let blend_w = shell::top_sidebar_blend_w(nav_right - screen.left());
             egui::Area::new(egui::Id::unique("main-top-bar"))
                 .order(egui::Order::Middle)
                 .fixed_pos(top_rect.min)
                 .show(&ctx, |ui| {
                     ui.set_clip_rect(egui::Rect::from_min_max(
-                        egui::pos2((nav_right - blend_w).max(screen.left()), screen.top()),
+                        egui::pos2(nav_right.max(screen.left()), screen.top()),
                         egui::pos2(screen.right(), top_y + 66.0),
                     ));
                     ui.allocate_ui_with_layout(top_rect.size(), egui::Layout::left_to_right(egui::Align::Center), |ui| {

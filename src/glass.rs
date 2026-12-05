@@ -34,6 +34,8 @@ pub struct GlassStyle {
     pub brightness: f32,
     /// Optional smooth horizontal fade-in from the left edge (logical points).
     pub left_fade: f32,
+    /// Left-edge source color (RGBA 0..1) to morph from across `left_fade` instead of fading alpha.
+    pub left_color: [f32; 4],
 }
 
 impl GlassStyle {
@@ -52,6 +54,7 @@ impl GlassStyle {
                 face_hi: 0.94,
                 brightness: 0.0,
                 left_fade: 0.0,
+                left_color: [0.0; 4],
             }
         } else {
             Self {
@@ -67,6 +70,7 @@ impl GlassStyle {
                 face_hi: 0.98,
                 brightness: 0.0,
                 left_fade: 0.0,
+                left_color: [0.0; 4],
             }
         }
     }
@@ -86,6 +90,7 @@ impl GlassStyle {
                 face_hi: 0.96,
                 brightness: if focused { 0.05 } else { 0.0 },
                 left_fade: 0.0,
+                left_color: [0.0; 4],
             }
         } else {
             Self {
@@ -101,6 +106,7 @@ impl GlassStyle {
                 face_hi: 1.0,
                 brightness: if focused { 0.03 } else { 0.0 },
                 left_fade: 0.0,
+                left_color: [0.0; 4],
             }
         }
     }
@@ -131,6 +137,7 @@ impl GlassStyle {
                 face_hi: 1.0,
                 brightness: 0.0,
                 left_fade: 0.0,
+                left_color: [0.0; 4],
             }
         } else {
             Self {
@@ -146,6 +153,7 @@ impl GlassStyle {
                 face_hi: 1.0,
                 brightness: 0.0,
                 left_fade: 0.0,
+                left_color: [0.0; 4],
             }
         }
     }
@@ -167,6 +175,7 @@ impl GlassStyle {
                 face_hi: 1.0,
                 brightness: 0.08,
                 left_fade: 0.0,
+                left_color: [0.0; 4],
             }
         } else {
             Self {
@@ -182,6 +191,7 @@ impl GlassStyle {
                 face_hi: 1.0,
                 brightness: 0.06,
                 left_fade: 0.0,
+                left_color: [0.0; 4],
             }
         }
     }
@@ -226,6 +236,7 @@ uniform float u_face_lo;
 uniform float u_face_hi;
 uniform float u_bright;
 uniform float u_left_fade; // px
+uniform vec4 u_left_color; // rgba
 uniform vec4 u_tint;       // rgb, alpha
 uniform float u_dark;      // 1.0 dark mode, 0.0 light mode
 
@@ -315,11 +326,11 @@ void main() {
   float cov = smoothstep(0.72, -0.72, d);
   float left_t = 1.0;
   if (u_left_fade > 0.5) {
-    float tx = smoothstep(0.0, u_left_fade, frag_px.x - u_rect.x);
-    float ty = smoothstep(0.0, 28.0 * u_ppp, frag_px.y - u_rect.y);
-    left_t = tx * mix(ty, 1.0, tx);
+    left_t = smoothstep(0.0, u_left_fade, frag_px.x - u_rect.x);
+    if (u_left_color.a <= 0.001) {
+      cov *= left_t;
+    }
   }
-  cov *= left_t;
   if (cov <= 0.001) {
     discard;
   }
@@ -383,7 +394,12 @@ void main() {
     c = mix(c, rim_rgb, rim_a);
   }
 
-  c = mix(c, vec3(1.0), u_bright);
+  c = mix(c, vec3(1.0), u_bright * left_t);
+  if (u_left_fade > 0.5 && u_left_color.a > 0.001 && left_t < 0.999) {
+    vec3 raw_bg = sample_blur(frag_px, 0.0);
+    vec3 left_col = mix(raw_bg, u_left_color.rgb, u_left_color.a);
+    c = mix(left_col, c, left_t);
+  }
   c = clamp(c, vec3(0.0), vec3(1.0));
   FRAG = vec4(c * cov, cov);
 }
@@ -409,6 +425,7 @@ struct GlGlass {
     loc_face_hi: Option<glow::UniformLocation>,
     loc_bright: Option<glow::UniformLocation>,
     loc_left_fade: Option<glow::UniformLocation>,
+    loc_left_color: Option<glow::UniformLocation>,
     loc_tint: Option<glow::UniformLocation>,
     loc_dark: Option<glow::UniformLocation>,
     loc_backdrop: Option<glow::UniformLocation>,
@@ -476,6 +493,7 @@ impl LiquidGlass {
                 loc_face_hi: gl.get_uniform_location(program, "u_face_hi"),
                 loc_bright: gl.get_uniform_location(program, "u_bright"),
                 loc_left_fade: gl.get_uniform_location(program, "u_left_fade"),
+                loc_left_color: gl.get_uniform_location(program, "u_left_color"),
                 loc_tint: gl.get_uniform_location(program, "u_tint"),
                 loc_dark: gl.get_uniform_location(program, "u_dark"),
                 loc_backdrop: gl.get_uniform_location(program, "u_backdrop"),
@@ -565,6 +583,7 @@ impl LiquidGlass {
                 gl.uniform_1_f32(g.loc_face_hi.as_ref(), style.face_hi);
                 gl.uniform_1_f32(g.loc_bright.as_ref(), style.brightness);
                 gl.uniform_1_f32(g.loc_left_fade.as_ref(), style.left_fade * ppp);
+                gl.uniform_4_f32(g.loc_left_color.as_ref(), style.left_color[0], style.left_color[1], style.left_color[2], style.left_color[3]);
                 gl.uniform_4_f32(g.loc_tint.as_ref(), style.tint[0], style.tint[1], style.tint[2], style.tint[3]);
                 gl.uniform_1_f32(g.loc_dark.as_ref(), if dark { 1.0 } else { 0.0 });
 

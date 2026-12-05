@@ -674,25 +674,36 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
     // without bleeding ghost text behind the search box or top icons.
     let screen = ui.ctx().content_rect();
     let bar_bottom = row.bottom() + 6.0;
-    let nav_w = (panel.left() - 28.0 - screen.left()).max(RAIL_W);
-    let blend_w = top_sidebar_blend_w(nav_w);
     let hit_rect = Rect::from_min_max(
         pos2(panel.left() - 28.0, screen.top()),
         pos2(panel.right() + 28.0, bar_bottom),
     );
-    let backdrop_rect = Rect::from_min_max(
-        pos2((panel.left() - 28.0 - blend_w).max(screen.left()), screen.top()),
-        pos2(panel.right() + 28.0, bar_bottom),
-    );
+    let blend_w = (hit_rect.width() * 0.45).clamp(80.0, 180.0);
+    let backdrop_rect = hit_rect;
+    let look = app.look();
+    let sb = match look.app.sidebar {
+        crate::preset::SidebarStyle::Glass => theme::panel(look.app.sidebar_alpha.clamp(0.0, 1.0).max(0.35)),
+        crate::preset::SidebarStyle::Solid => look.solid(),
+        crate::preset::SidebarStyle::Transparent | crate::preset::SidebarStyle::Floating => Color32::TRANSPARENT,
+    };
     let dark = !theme::light();
     if let Some(glass) = &app.glass {
         let mut style = if app.liquid_glass { crate::glass::GlassStyle::bar(dark) } else { crate::glass::GlassStyle::frosted(dark, 0.0) };
         style.left_fade = blend_w;
+        style.left_color = [
+            sb.r() as f32 / 255.0,
+            sb.g() as f32 / 255.0,
+            sb.b() as f32 / 255.0,
+            sb.a() as f32 / 255.0,
+        ];
         glass.paint(ui.painter(), backdrop_rect, style, dark);
     } else {
-        let blend_rect = Rect::from_min_max(backdrop_rect.min, pos2(hit_rect.left(), bar_bottom));
-        hgradient(ui.painter(), blend_rect, Color32::TRANSPARENT, theme::panel(0.86));
-        ui.painter().rect_filled(hit_rect, 0.0, theme::panel(0.86));
+        let blend_rect = Rect::from_min_max(hit_rect.min, pos2((hit_rect.left() + blend_w).min(hit_rect.right()), bar_bottom));
+        let rest_rect = Rect::from_min_max(pos2(blend_rect.right(), hit_rect.top()), hit_rect.max);
+        hgradient(ui.painter(), blend_rect, sb, theme::panel(0.86));
+        if rest_rect.width() > 0.0 {
+            ui.painter().rect_filled(rest_rect, 0.0, theme::panel(0.86));
+        }
         ui.painter().rect_filled(hit_rect, 0.0, theme::glass(0.06));
     }
     let feather = Rect::from_min_max(pos2(hit_rect.left(), hit_rect.bottom()), pos2(hit_rect.right(), hit_rect.bottom() + 14.0));
@@ -1097,7 +1108,8 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
         Vec::new()
     };
     // Through a press on a remove button too: its release briefly takes the box's focus.
-    let show = (app.search_focused || app.forget_held) && (!app.suggestions.1.is_empty() || !sp_hits.is_empty()) && !app.np_open;
+    let show_recents = typed.is_empty() && !app.recent_searches.is_empty();
+    let show = (app.search_focused || app.forget_held) && (!app.suggestions.1.is_empty() || !sp_hits.is_empty() || show_recents) && !app.np_open;
     let t = theme::anim_bool(ctx, "suggest-open", show, 0.15);
     if t <= 0.0 {
         return;
@@ -1130,6 +1142,51 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                         app.search_refocus = true;
                     }
                     let now = ui.input(|i| i.time);
+                    if show_recents {
+                        for (ri, rec) in app.recent_searches.clone().into_iter().enumerate() {
+                            let is_song = matches!(&rec.target, Some(Target::Song(_)));
+                            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+                            let resp = named(resp, &rec.title).on_hover_cursor(egui::CursorIcon::PointingHand);
+                            let h = theme::anim_bool(ui.ctx(), resp.id.with(("rec_sug", ri)), resp.contains_pointer(), 0.1);
+                            ui.painter().rect_filled(r, 8.0, theme::glass(0.08 * h));
+                            let thumb_r = Rect::from_center_size(pos2(r.left() + 22.0, r.center().y), Vec2::splat(28.0));
+                            if let Some(url) = &rec.thumb {
+                                let thumbs = vec![crate::model::Thumb { url: url.clone(), width: 120, height: 120 }];
+                                widgets::paint_cover(ui, thumb_r, &thumbs, if rec.round { 14.0 } else { 6.0 }, 1.0);
+                            } else {
+                                icon_at(ui, thumb_r.center(), icon::HISTORY, 15.0, theme::text_dim());
+                            }
+                            let text_w = r.width() - if is_song { 82.0 } else { 54.0 };
+                            if rec.subtitle.is_empty() {
+                                widgets::text_at(ui, pos2(r.left() + 44.0, r.center().y - 9.0), &rec.title, theme::semibold(13.5), theme::text(), text_w);
+                            } else {
+                                widgets::text_at(ui, pos2(r.left() + 44.0, r.top() + 6.0), &rec.title, theme::semibold(13.0), theme::text(), text_w);
+                                widgets::text_at(ui, pos2(r.left() + 44.0, r.top() + 23.0), &rec.subtitle, theme::regular(11.5), theme::text_dim(), text_w);
+                            }
+                            if is_song && h > 0.0 {
+                                let play_center = pos2(r.right() - 22.0, r.center().y);
+                                let acc = app.accent_color();
+                                ui.painter().circle_filled(play_center, 13.0, acc);
+                                let fg = if (acc.r() as u32 + acc.g() as u32 + acc.b() as u32) > 480 {
+                                    Color32::from_rgb(12, 12, 12)
+                                } else {
+                                    theme::text()
+                                };
+                                icon_at(ui, play_center, icon::PLAY, 11.0, fg);
+                            }
+                            if resp.is_pointer_button_down_on() || resp.clicked() {
+                                app.suggestions = Default::default();
+                                app.search_focused = false;
+                                ui.ctx().memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id); });
+                                match rec.target {
+                                    Some(Target::Song(t)) => app.actions.push(Action::Play(vec![t], 0)),
+                                    Some(target) => app.actions.push(Action::Open(target)),
+                                    None => app.actions.push(Action::Go(Page::Search(rec.query))),
+                                }
+                                break;
+                            }
+                        }
+                    } else {
                     for (i, s) in app.suggestions.1.clone().into_iter().enumerate() {
                         let term = s.text;
                         // The removed one folds away, and the rows below slide up into its place.
@@ -1157,38 +1214,14 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                         ui.painter().rect_filled(r, 8.0, theme::glass(0.08 * h));
                         let glyph = if s.forget.is_some() { icon::HISTORY } else { icon::SEARCH };
                         icon_at(ui, pos2(r.left() + 20.0, r.center().y), glyph, 15.0, theme::text_dim());
-                        let room = if s.forget.is_some() { 88.0 } else { 56.0 };
+                        let room = if s.forget.is_some() { 52.0 } else { 18.0 };
                         suggestion_text(ui, pos2(r.left() + 42.0, r.center().y - 9.0), &term, &app.suggestions.0, r.width() - room);
 
-                        // Instant Play button on hover (unified app accent)
-                        let play_center = pos2(r.right() - if s.forget.is_some() { 50.0 } else { 22.0 }, r.center().y);
-                        let play_rect = Rect::from_center_size(play_center, Vec2::splat(26.0));
-                        let play_resp = named(ui.interact(play_rect, resp.id.with("quick-play"), Sense::click()), "Play immediately")
-                            .on_hover_text("Play immediately")
-                            .on_hover_cursor(egui::CursorIcon::PointingHand);
-                        let ph = theme::anim_bool(ui.ctx(), play_resp.id.with("ph"), play_resp.hovered(), 0.1);
-                        if h > 0.0 || ph > 0.0 {
-                            let acc = app.accent_color();
-                            ui.painter().circle_filled(play_center, 13.0, if ph > 0.0 { acc } else { theme::glass(0.18) });
-                            let fg = if ph > 0.0 && (acc.r() as u32 + acc.g() as u32 + acc.b() as u32) > 480 {
-                                Color32::from_rgb(12, 12, 12)
-                            } else {
-                                theme::text()
-                            };
-                            icon_at(ui, play_center, icon::PLAY, 11.0, fg);
-                        }
-                        let in_play = play_rect.contains(ui.input(|i| i.pointer.hover_pos().unwrap_or_default()));
-                        if play_resp.clicked() {
-                            app.suggestions = Default::default();
-                            app.search_focused = false;
-                            ui.ctx().memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id); });
-                            app.actions.push(Action::PlayQuery(term.clone()));
-                            break;
-                        }
-
                         // A past search can be removed from the account's history.
+                        let mut in_forget = false;
                         if let Some(token) = s.forget {
                             let x = Rect::from_center_size(pos2(r.right() - 22.0, r.center().y), Vec2::splat(30.0));
+                            in_forget = x.contains(ui.input(|i| i.pointer.hover_pos().unwrap_or_default()));
                             let xr = named(ui.interact(x, resp.id.with("forget"), Sense::click()), "Remove from recent searches")
                                 .on_hover_text("Remove")
                                 .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1215,13 +1248,14 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                             }
                         }
                         // Pointer-down, not click: the text box loses focus (hiding this) first.
-                        if !in_play && (resp.is_pointer_button_down_on() || resp.clicked()) {
+                        if !in_forget && (resp.is_pointer_button_down_on() || resp.clicked()) {
                             app.suggestions = Default::default();
                             app.search_focused = false;
                             ui.ctx().memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id); });
                             app.actions.push(Action::Go(Page::Search(term)));
                             break;
                         }
+                    }
                     }
                     for (si, st) in sp_hits.iter().enumerate() {
                         let label = format!("{} — {}", st.name, st.artist_line());

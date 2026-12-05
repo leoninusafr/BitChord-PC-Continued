@@ -160,6 +160,7 @@ fn details_content(app: &mut App, ui: &mut Ui) {
                     let a_color = theme::lerp_color(theme::text_dim(), Color32::WHITE, ah);
                     ui.painter().galley(a_rect.left_top(), galley, a_color);
                     if a_resp.clicked() && let Some(id) = &a.id {
+                        app.search_pending = false;
                         app.actions.push(Action::Open(Target::Artist(id.clone())));
                     }
                     if i + 1 < t.artists.len() {
@@ -249,6 +250,7 @@ fn details_content(app: &mut App, ui: &mut Ui) {
                     app.followed_artists.insert(artist_name.to_string());
                 }
             } else if (card_resp.clicked() || an_resp.clicked()) && let Some(aid) = artist_id {
+                app.search_pending = false;
                 app.actions.push(Action::Open(Target::Artist(aid)));
             }
             ui.add_space(14.0);
