@@ -1533,6 +1533,22 @@ impl eframe::App for App {
         }
 
         self.pump(now);
+        {
+            let upcoming = self.queue.upcoming_many(3);
+            let key: String = self.queue.current().map(|t| t.id.as_str()).into_iter()
+                .chain(upcoming.iter().map(|t| t.id.as_str()))
+                .collect::<Vec<_>>()
+                .join("|");
+            let preload_id = egui::Id::unique("queue-cover-preload-key");
+            if ctx.data(|d| d.get_temp::<String>(preload_id).as_deref() != Some(key.as_str())) {
+                ctx.data_mut(|d| d.insert_temp(preload_id, key));
+                let bar_px = (56.0 * ctx.pixels_per_point()) as u32;
+                for t in self.queue.current().into_iter().chain(upcoming) {
+                    widgets::preload_cover(ctx, &t.thumbs, bar_px);
+                    widgets::preload_cover(ctx, &t.thumbs, 544);
+                }
+            }
+        }
         if let Some(due) = self.home_retry_at {
             let now_inst = std::time::Instant::now();
             if now_inst >= due {

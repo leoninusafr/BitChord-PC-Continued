@@ -595,7 +595,7 @@ fn dissolve(ui: &Ui, site: egui::Id, url: &str, uv: Rect, ready: bool, paint: &m
         s.fade_from = None;
     }
     if !ready {
-        if now - s.swap_at < 3.0 {
+        if now - s.swap_at < 0.25 {
             paint(&s.url, s.uv, 1.0);
             ctx.data_mut(|d| d.insert_temp(key, s));
             ctx.request_repaint();

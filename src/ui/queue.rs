@@ -160,6 +160,26 @@ impl Queue {
         }
     }
 
+    /// Up to `count` upcoming tracks in play order, for preloading cover art.
+    pub fn upcoming_many(&self, count: usize) -> Vec<&Track> {
+        let Some(i) = self.index else { return Vec::new() };
+        if self.tracks.is_empty() || self.repeat == Repeat::One {
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(count);
+        for step in 1..=count {
+            let idx = i + step;
+            if idx < self.tracks.len() {
+                out.push(&self.tracks[idx]);
+            } else if self.repeat == Repeat::All && !self.tracks.is_empty() {
+                out.push(&self.tracks[idx % self.tracks.len()]);
+            } else {
+                break;
+            }
+        }
+        out
+    }
+
     /// A song started: it no longer waits for a playlist's next songs.
     pub fn started(&mut self) {
         if let Some(fill) = &mut self.fill {
