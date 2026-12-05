@@ -380,6 +380,8 @@ pub struct App {
     // page data
     home: Option<HomeState>,
     home_loading: bool,
+    home_retry_at: Option<std::time::Instant>,
+    home_retries: u8,
     explore: Option<Explore>,
     search: Option<SearchResults>,
     /// Albums and playlists opened lately, so going back to one shows it at once (and
@@ -733,6 +735,8 @@ impl App {
             search_due: None,
             home: None,
             home_loading: true,
+            home_retry_at: None,
+            home_retries: 0,
             explore: None,
             search: None,
             lists: Lists::default(),
@@ -1062,6 +1066,8 @@ impl App {
         let req = match &self.page.clone() {
             Page::Home if !self.home_loading => {
                 self.home_loading = true;
+                self.home_retries = 0;
+                self.home_retry_at = None;
                 Some(Req::Home(None))
             }
             Page::New => Some(Req::Explore(self.preferred_artist_ids())),
@@ -1527,6 +1533,17 @@ impl eframe::App for App {
         }
 
         self.pump(now);
+        if let Some(due) = self.home_retry_at {
+            let now_inst = std::time::Instant::now();
+            if now_inst >= due {
+                self.home_retry_at = None;
+                self.home_loading = true;
+                self.load_failed = false;
+                self.backend.request(Req::Home(None));
+            } else {
+                ctx.request_repaint_after(due - now_inst);
+            }
+        }
         self.skip_segments(ctx, now);
         // System media controls and taskbar buttons follow the player however it changed.
         let playing = self.playing() || self.buffering;
@@ -1711,10 +1728,9 @@ impl eframe::App for App {
             let side_alpha = app_style.sidebar_alpha.clamp(0.0, 1.0);
             // The logo's row is 32 points tall.
             let side_margin = egui::Margin { left: 14, right: 14, top: titlebar::top_margin(16, 32.0), bottom: 4 };
+            let glass_sidebar = matches!(app_style.sidebar, SidebarStyle::Glass);
             let side_frame = match app_style.sidebar {
-                SidebarStyle::Glass => egui::Frame::new()
-                    .fill(theme::panel(side_alpha.max(0.35)))
-                    .inner_margin(side_margin),
+                SidebarStyle::Glass => egui::Frame::new().inner_margin(side_margin),
                 SidebarStyle::Transparent => egui::Frame::new().inner_margin(side_margin),
                 SidebarStyle::Solid => egui::Frame::new()
                     .fill(look.solid())
@@ -1741,10 +1757,15 @@ impl eframe::App for App {
                     .default_size(target_w)
             };
 
+            let sidebar_bg_idx = glass_sidebar.then(|| ui.painter().add(egui::Shape::Noop));
             let res = nav_panel
                 .frame(side_frame)
                 .show_separator_line(false)
                 .show(ui, |ui| shell::sidebar(self, ui));
+            if let Some(idx) = sidebar_bg_idx {
+                let bar_bottom = screen.top() + titlebar::top_margin(14, 42.0) as f32 + 44.0 + 6.0;
+                ui.painter().set(idx, shell::sidebar_bg_shape(res.response.rect, bar_bottom, theme::panel(side_alpha.max(0.35))));
+            }
 
             let w = res.response.rect.width();
             if !is_collapsed && collapse <= 0.01 {
@@ -1808,12 +1829,13 @@ impl eframe::App for App {
                 egui::pos2(nav_right + 28.0, top_y),
                 egui::pos2(screen.right() - 28.0, top_y + 44.0),
             );
+            let blend_w = shell::top_sidebar_blend_w(nav_right - screen.left());
             egui::Area::new(egui::Id::unique("main-top-bar"))
                 .order(egui::Order::Middle)
                 .fixed_pos(top_rect.min)
                 .show(&ctx, |ui| {
                     ui.set_clip_rect(egui::Rect::from_min_max(
-                        egui::pos2((nav_right - 36.0).max(screen.left()), screen.top()),
+                        egui::pos2((nav_right - blend_w).max(screen.left()), screen.top()),
                         egui::pos2(screen.right(), top_y + 66.0),
                     ));
                     ui.allocate_ui_with_layout(top_rect.size(), egui::Layout::left_to_right(egui::Align::Center), |ui| {

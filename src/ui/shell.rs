@@ -157,6 +157,45 @@ fn nav_bg(ui: &Ui, look: NavLook, rect: Rect, h: f32, s: f32) -> Color32 {
 pub const SIDEBAR_W: f32 = 236.0;
 pub const RAIL_W: f32 = 76.0;
 
+/// Width of the horizontal cross-fade where the left sidebar and top bar merge.
+pub fn top_sidebar_blend_w(sidebar_w: f32) -> f32 {
+    (sidebar_w - 48.0).clamp(20.0, 48.0)
+}
+
+/// Paints the glass sidebar fill so its top-right corner fades out across `blend_w`
+/// to reach 0 alpha right at `rect.right()`, matching the top bar's fade-in.
+pub fn sidebar_bg_shape(rect: Rect, bar_bottom: f32, fill: Color32) -> egui::Shape {
+    let blend_w = top_sidebar_blend_w(rect.width());
+    let x1 = (rect.right() - blend_w).max(rect.left());
+    let y1 = bar_bottom.clamp(rect.top(), rect.bottom());
+    let y_join = (y1 + 16.0).clamp(y1, rect.bottom());
+
+    let mut mesh = egui::Mesh::default();
+    let add_quad = |mesh: &mut egui::Mesh, r: Rect, c: [Color32; 4]| {
+        if r.width() <= 0.0 || r.height() <= 0.0 {
+            return;
+        }
+        let base = mesh.vertices.len() as u32;
+        mesh.colored_vertex(r.left_top(), c[0]);
+        mesh.colored_vertex(r.right_top(), c[1]);
+        mesh.colored_vertex(r.left_bottom(), c[2]);
+        mesh.colored_vertex(r.right_bottom(), c[3]);
+        mesh.add_triangle(base, base + 1, base + 2);
+        mesh.add_triangle(base + 1, base + 3, base + 2);
+    };
+
+    // Left full-height strip
+    add_quad(&mut mesh, Rect::from_min_max(rect.min, pos2(x1, rect.bottom())), [fill, fill, fill, fill]);
+    // Top-right horizontal fade-out (1 -> 0 toward rect.right())
+    add_quad(&mut mesh, Rect::from_min_max(pos2(x1, rect.top()), pos2(rect.right(), y1)), [fill, Color32::TRANSPARENT, fill, Color32::TRANSPARENT]);
+    // Smooth vertical join below bar_bottom so there is no hard corner at (x1, y1)
+    add_quad(&mut mesh, Rect::from_min_max(pos2(x1, y1), pos2(rect.right(), y_join)), [fill, Color32::TRANSPARENT, fill, fill]);
+    // Bottom-right solid strip
+    add_quad(&mut mesh, Rect::from_min_max(pos2(x1, y_join), rect.max), [fill, fill, fill, fill]);
+
+    egui::Shape::mesh(mesh)
+}
+
 /// How collapsed the sidebar is, 0 (full) to 1 (icon rail), eased over the toggle.
 pub fn sidebar_collapse(app: &App, ctx: &egui::Context) -> f32 {
     let t = ctx.animate_bool_with_time(egui::Id::unique("sidebar-collapse"), app.sidebar_collapsed, 0.28 * theme::SPEED);
@@ -669,18 +708,20 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
     // without bleeding ghost text behind the search box or top icons.
     let screen = ui.ctx().content_rect();
     let bar_bottom = row.bottom() + 6.0;
+    let nav_w = (panel.left() - 28.0 - screen.left()).max(RAIL_W);
+    let blend_w = top_sidebar_blend_w(nav_w);
     let hit_rect = Rect::from_min_max(
         pos2(panel.left() - 28.0, screen.top()),
         pos2(panel.right() + 28.0, bar_bottom),
     );
     let backdrop_rect = Rect::from_min_max(
-        pos2((panel.left() - 64.0).max(screen.left()), screen.top()),
+        pos2((panel.left() - 28.0 - blend_w).max(screen.left()), screen.top()),
         pos2(panel.right() + 28.0, bar_bottom),
     );
     let dark = !theme::light();
     if let Some(glass) = &app.glass {
         let mut style = if app.liquid_glass { crate::glass::GlassStyle::bar(dark) } else { crate::glass::GlassStyle::frosted(dark, 0.0) };
-        style.dark_edge = -44.0;
+        style.dark_edge = -blend_w;
         glass.paint(ui.painter(), backdrop_rect, style, dark);
     } else {
         ui.painter().rect_filled(hit_rect, 0.0, theme::panel(0.86));

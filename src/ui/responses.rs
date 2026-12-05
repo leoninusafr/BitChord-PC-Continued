@@ -529,8 +529,15 @@ impl App {
             picks_expanded: false,
         });
         self.home_loading = false;
+        self.home_retries = 0;
+        self.home_retry_at = None;
         if self.page == Page::Home {
             self.loading = false;
+            self.load_failed = false;
+        }
+        if self.backend.is_logged_in() && self.library.is_none() {
+            self.request_library();
+            self.backend.request(Req::Account);
         }
     }
 
@@ -676,10 +683,22 @@ impl App {
                 self.dialog = None;
             }
         }
+        // A cold-boot network delay shouldn't leave Home stuck on "Couldn't load this page".
+        let home_err = e.starts_with("Loading home");
+        if home_err && self.home.is_none() && self.home_loading && self.home_retries < 4 {
+            self.home_retries += 1;
+            let delay_secs = match self.home_retries { 1 => 2, 2 => 3, 3 => 5, _ => 8 };
+            self.home_retry_at = Some(std::time::Instant::now() + std::time::Duration::from_secs(delay_secs));
+            return;
+        }
         // A page still waiting for its first data shows a retry instead of loading forever.
-        self.load_failed |= self.loading || (self.page == Page::Home && self.home_loading);
+        if !e.starts_with("Loading library") || matches!(self.page, Page::Library(_)) {
+            self.load_failed |= self.loading || (self.page == Page::Home && self.home_loading && home_err);
+        }
         self.loading = false;
-        self.home_loading = false;
+        if home_err || !self.home_loading {
+            self.home_loading = false;
+        }
         self.radio_pending = false;
         if let Some(h) = &mut self.home {
             h.loading_more = None;
