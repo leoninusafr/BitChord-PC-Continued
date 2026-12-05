@@ -178,9 +178,66 @@ fn history_button(ui: &mut Ui, glyph: char, name: &str) -> bool {
     resp.clicked()
 }
 
+/// Paints an elliptical radial gradient in the top-right corner of the sidebar
+/// centered at `(rect.right(), top_cy)` reaching 0.493 alpha so both sidebar and
+/// topbar meet at the exact 50/50 midpoint on the seam.
+fn paint_sidebar_corner_morph(painter: &egui::Painter, rect: Rect, top_cy: f32, target: Color32) {
+    let rx = (rect.width() * 1.37).clamp(160.0, 323.0);
+    let ry = 275.0_f32;
+    let center = pos2(rect.right(), top_cy);
+    let stops: [(f32, f32); 8] = [
+        (0.00, 0.493),
+        (0.14, 0.374),
+        (0.29, 0.262),
+        (0.43, 0.166),
+        (0.57, 0.090),
+        (0.71, 0.037),
+        (0.86, 0.008),
+        (1.00, 0.000),
+    ];
+    let segs = 28usize;
+    let mut mesh = egui::Mesh::default();
+    let col_at = |a: f32| -> Color32 {
+        Color32::from_rgba_unmultiplied(target.r(), target.g(), target.b(), ((target.a() as f32) * a).round() as u8)
+    };
+    mesh.colored_vertex(center, col_at(stops[0].1));
+    for (ring_i, &(frac, alpha)) in stops.iter().enumerate().skip(1) {
+        let c = col_at(alpha);
+        let base = mesh.vertices.len() as u32;
+        for s in 0..=segs {
+            let ang = std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * (s as f32 / segs as f32);
+            let pt = pos2(center.x + rx * frac * ang.cos(), center.y + ry * frac * ang.sin());
+            mesh.colored_vertex(pt, c);
+        }
+        if ring_i == 1 {
+            for s in 0..segs as u32 {
+                mesh.add_triangle(0, base + s, base + s + 1);
+            }
+        } else {
+            let prev = base - (segs as u32 + 1);
+            for s in 0..segs as u32 {
+                mesh.add_triangle(prev + s, base + s, prev + s + 1);
+                mesh.add_triangle(prev + s + 1, base + s, base + s + 1);
+            }
+        }
+    }
+    painter.with_clip_rect(rect).add(egui::Shape::mesh(mesh));
+}
+
 /// One layout for both states, so collapsing animates: the panel narrows while icons
 /// and covers keep their column (24 pt from the left) and the labels fade and clip.
 pub fn sidebar(app: &mut App, ui: &mut Ui) {
+    if matches!(app.look().app.sidebar, crate::preset::SidebarStyle::Glass | crate::preset::SidebarStyle::Solid) {
+        let screen = ui.ctx().content_rect();
+        let panel_rect = Rect::from_min_max(screen.min, pos2(ui.max_rect().right() + 14.0, ui.max_rect().bottom() + 4.0));
+        let top_cy = screen.top() + super::titlebar::top_margin(14, 42.0) as f32 + 18.0;
+        let top_col = if theme::light() {
+            Color32::from_rgba_unmultiplied(245, 246, 250, 225)
+        } else {
+            Color32::from_rgba_unmultiplied(15, 17, 23, 220)
+        };
+        paint_sidebar_corner_morph(ui.painter(), panel_rect, top_cy, top_col);
+    }
     const ICON_X: f32 = 24.0;
     let t = sidebar_collapse(app, ui.ctx());
     let collapsed = app.sidebar_collapsed;
@@ -673,7 +730,7 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
         pos2(panel.left() - 28.0, screen.top()),
         pos2(panel.right() + 28.0, bar_bottom),
     );
-    let blend_w = (hit_rect.width() * 0.45).clamp(80.0, 180.0);
+    let blend_w = (hit_rect.width() * 0.55).clamp(160.0, 328.0);
     let backdrop_rect = hit_rect;
     let look = app.look();
     let sb = match look.app.sidebar {
@@ -695,7 +752,8 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
     } else {
         let blend_rect = Rect::from_min_max(hit_rect.min, pos2((hit_rect.left() + blend_w).min(hit_rect.right()), bar_bottom));
         let rest_rect = Rect::from_min_max(pos2(blend_rect.right(), hit_rect.top()), hit_rect.max);
-        hgradient(ui.painter(), blend_rect, sb, theme::panel(0.86));
+        let mid_col = theme::lerp_color(sb, theme::panel(0.86), 0.493);
+        hgradient(ui.painter(), blend_rect, mid_col, theme::panel(0.86));
         if rest_rect.width() > 0.0 {
             ui.painter().rect_filled(rest_rect, 0.0, theme::panel(0.86));
         }

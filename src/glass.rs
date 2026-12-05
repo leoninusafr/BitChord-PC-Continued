@@ -326,8 +326,11 @@ void main() {
   float cov = smoothstep(0.72, -0.72, d);
   float left_t = 1.0;
   if (u_left_fade > 0.5) {
-    left_t = smoothstep(0.0, u_left_fade, frag_px.x - u_rect.x);
-    if (u_left_color.a <= 0.001) {
+    float u = clamp((frag_px.x - u_rect.x) / u_left_fade, 0.0, 1.0);
+    if (u_left_color.a > 0.001) {
+      left_t = 1.0 - 0.507 * pow(1.0 - u, 2.2);
+    } else {
+      left_t = smoothstep(0.0, u_left_fade, frag_px.x - u_rect.x);
       cov *= left_t;
     }
   }
