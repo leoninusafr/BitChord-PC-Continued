@@ -157,11 +157,6 @@ fn nav_bg(ui: &Ui, look: NavLook, rect: Rect, h: f32, s: f32) -> Color32 {
 pub const SIDEBAR_W: f32 = 236.0;
 pub const RAIL_W: f32 = 76.0;
 
-/// Width of the horizontal cross-fade where the left sidebar and top bar merge.
-pub fn top_sidebar_blend_w(sidebar_w: f32) -> f32 {
-    (sidebar_w - 40.0).clamp(24.0, 76.0)
-}
-
 /// How collapsed the sidebar is, 0 (full) to 1 (icon rail), eased over the toggle.
 pub fn sidebar_collapse(app: &App, ctx: &egui::Context) -> f32 {
     let t = ctx.animate_bool_with_time(egui::Id::unique("sidebar-collapse"), app.sidebar_collapsed, 0.28 * theme::SPEED);
@@ -207,7 +202,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         if lh > 0.01 {
             ui.painter().rect_filled(r, 8.0, theme::glass(0.10 * lh));
         }
-        let logo_alpha = if collapsed { 0.90 } else { a };
+        let logo_alpha = 0.90 + 0.10 * (1.0 - t);
         let mark_r = Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), vec2(26.0, 18.0));
         mark(ui, mark_r, theme::with_alpha(theme::text(), logo_alpha));
         if lh > 0.02 {

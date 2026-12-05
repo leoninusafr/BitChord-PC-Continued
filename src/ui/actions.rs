@@ -239,40 +239,6 @@ impl App {
                     }
                 });
             }
-            Action::PlayQuery(query) => {
-                let q = query.trim().to_owned();
-                if q.is_empty() {
-                    return;
-                }
-                self.toast(format!("Searching and playing \"{q}\"…"));
-                let api = self.backend.api();
-                let xfer = self.transfer.clone();
-                let bg_actions = self.bg_actions.clone();
-                let b = self.backend.clone();
-                self.backend.spawn(async move {
-                    let me = api.account().is_some();
-                    let (yt_res, sp_res) = tokio::join!(
-                        crate::ytm::search_songs(&api, &q, me),
-                        xfer.search_spotify(&q),
-                    );
-                    let mut songs = yt_res.unwrap_or_default();
-                    songs.retain(|t| !t.music_video);
-                    if let Ok((sp_tracks, _)) = sp_res
-                        && let Some(first_sp) = sp_tracks.first()
-                        && let Some(matched) = crate::transfer::match_spotify_track(&api, first_sp).await
-                    {
-                        songs.retain(|t| t.id != matched.id);
-                        songs.insert(0, matched);
-                    }
-                    if !songs.is_empty() {
-                        bg_actions.lock().unwrap().push(Action::Play(songs, 0));
-                        b.wake();
-                    } else {
-                        bg_actions.lock().unwrap().push(Action::Toast(format!("No song found for \"{q}\"")));
-                        b.wake();
-                    }
-                });
-            }
             Action::TransferPick(t) => transfer::use_pick(self, t),
             // Kept already: at once. A playlist that isn't starts with its first page.
             Action::PlayCollection(Target::Album(id) | Target::Playlist(id), shuffle) if self.opened(&id).is_some() => self.play_opened(id, shuffle),

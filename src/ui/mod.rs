@@ -163,8 +163,6 @@ pub enum Action {
     PlaySpotify(crate::transfer::spotify::Track),
     /// Play a Spotify playlist starting at an index, matching tracks on the fly.
     PlaySpotifyPlaylist(Vec<crate::transfer::spotify::Track>, usize),
-    /// Search YouTube Music for query and immediately start playing top match.
-    PlayQuery(String),
     /// Spotify search results loaded in background.
     SpotifySearchResults {
         query: String,
