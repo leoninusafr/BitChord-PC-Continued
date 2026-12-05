@@ -2286,43 +2286,22 @@ fn settings(app: &mut App, ui: &mut Ui) {
     });
 }
 
-fn settings_accordion(ui: &mut Ui, key: &str, title: &str, default_open: bool, body: impl FnOnce(&mut Ui)) {
-    let id = egui::Id::unique(("settings-sec", key));
-    let mut open: bool = ui.ctx().data(|d| d.get_temp(id)).unwrap_or(default_open);
-    ui.add_space(10.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
-    let resp = named(resp, title).on_hover_cursor(egui::CursorIcon::PointingHand);
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
-    ui.painter().rect_filled(rect, 12.0, theme::glass(0.05 + 0.05 * h));
-    ui.painter().rect_stroke(rect, 12.0, egui::Stroke::new(1.0, theme::glass(0.09 + 0.06 * h)), egui::StrokeKind::Inside);
-    widgets::text_at(ui, pos2(rect.left() + 16.0, rect.center().y - 9.0), title, theme::semibold(15.5), theme::text(), (rect.width() - 56.0).max(60.0));
-    let chev = if open { icon::CHEVRON_DOWN } else { icon::CHEVRON_RIGHT };
-    widgets::icon_at(ui, pos2(rect.right() - 22.0, rect.center().y), chev, 16.0, theme::text_dim());
-    if resp.clicked() {
-        open = !open;
-        ui.ctx().data_mut(|d| d.insert_temp(id, open));
-    }
-    if open {
-        ui.add_space(4.0);
-        body(ui);
-    }
-}
-
 fn settings_body(app: &mut App, ui: &mut Ui) {
     page_title(ui, "Settings");
-    settings_accordion(ui, "updates", "Updates", true, |ui| settings_updates(app, ui));
-    settings_accordion(ui, "account", "Account", true, |ui| settings_account(app, ui));
-    settings_accordion(ui, "playback", "Playback & AI Blocker", false, |ui| settings_playback(app, ui));
-    settings_accordion(ui, "eq", "Equalizer", false, |ui| settings_equalizer(app, ui));
-    settings_accordion(ui, "downloads", "Downloads", false, |ui| settings_downloads(ui));
-    settings_accordion(ui, "lyrics", "Lyrics", false, |ui| settings_lyrics(app, ui));
-    settings_accordion(ui, "artists", "Artists", false, |ui| settings_artists(app, ui));
-    settings_accordion(ui, "appearance", "Appearance", false, |ui| settings_appearance(app, ui));
-    settings_accordion(ui, "window", "Window", false, |ui| settings_window(app, ui));
-    settings_accordion(ui, "connections", "Connections", false, |ui| settings_connections(app, ui));
-    settings_accordion(ui, "network", "Network", false, |ui| settings_card(ui, |ui| network(app, ui)));
-    settings_accordion(ui, "transfer", "Spotify & Transfer", false, |ui| super::transfer::settings_section(app, ui));
-    settings_accordion(ui, "shortcuts", "Keyboard Shortcuts", false, |ui| settings_shortcuts(ui));
+    settings_updates(app, ui);
+    settings_account(app, ui);
+    settings_playback(app, ui);
+    settings_equalizer(app, ui);
+    settings_downloads(ui);
+    settings_lyrics(app, ui);
+    settings_artists(app, ui);
+    settings_appearance(app, ui);
+    settings_window(app, ui);
+    settings_connections(app, ui);
+    section_label(ui, "Network", None);
+    settings_card(ui, |ui| network(app, ui));
+    super::transfer::settings_section(app, ui);
+    settings_shortcuts(ui);
 }
 
 fn settings_updates(app: &mut App, ui: &mut Ui) {
@@ -2339,6 +2318,7 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
     } else {
         "Standalone"
     };
+    section_label(ui, "Updates", Some(&format!("v{current} • {mode}")));
     settings_card(ui, |ui| {
         let title = match &state {
             State::Ready { version, .. } => format!("Update ready: BitChord v{version}"),
