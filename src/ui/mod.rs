@@ -1728,9 +1728,10 @@ impl eframe::App for App {
             let side_alpha = app_style.sidebar_alpha.clamp(0.0, 1.0);
             // The logo's row is 32 points tall.
             let side_margin = egui::Margin { left: 14, right: 14, top: titlebar::top_margin(16, 32.0), bottom: 4 };
-            let glass_sidebar = matches!(app_style.sidebar, SidebarStyle::Glass);
             let side_frame = match app_style.sidebar {
-                SidebarStyle::Glass => egui::Frame::new().inner_margin(side_margin),
+                SidebarStyle::Glass => egui::Frame::new()
+                    .fill(theme::panel(side_alpha.max(0.35)))
+                    .inner_margin(side_margin),
                 SidebarStyle::Transparent => egui::Frame::new().inner_margin(side_margin),
                 SidebarStyle::Solid => egui::Frame::new()
                     .fill(look.solid())
@@ -1757,15 +1758,10 @@ impl eframe::App for App {
                     .default_size(target_w)
             };
 
-            let sidebar_bg_idx = glass_sidebar.then(|| ui.painter().add(egui::Shape::Noop));
             let res = nav_panel
                 .frame(side_frame)
                 .show_separator_line(false)
                 .show(ui, |ui| shell::sidebar(self, ui));
-            if let Some(idx) = sidebar_bg_idx {
-                let bar_bottom = screen.top() + titlebar::top_margin(14, 42.0) as f32 + 44.0 + 6.0;
-                ui.painter().set(idx, shell::sidebar_bg_shape(res.response.rect, bar_bottom, theme::panel(side_alpha.max(0.35))));
-            }
 
             let w = res.response.rect.width();
             if !is_collapsed && collapse <= 0.01 {
