@@ -159,7 +159,7 @@ pub const RAIL_W: f32 = 76.0;
 
 /// Width of the horizontal cross-fade where the left sidebar and top bar merge.
 pub fn top_sidebar_blend_w(sidebar_w: f32) -> f32 {
-    (sidebar_w - 48.0).clamp(20.0, 48.0)
+    (sidebar_w - 40.0).clamp(24.0, 76.0)
 }
 
 /// How collapsed the sidebar is, 0 (full) to 1 (icon rail), eased over the toggle.

@@ -313,7 +313,12 @@ void main() {
   float d = sdf.x;
   vec2 n = sdf.yz;
   float cov = smoothstep(0.72, -0.72, d);
-  float left_t = (u_left_fade > 0.5) ? smoothstep(0.0, u_left_fade, frag_px.x - u_rect.x) : 1.0;
+  float left_t = 1.0;
+  if (u_left_fade > 0.5) {
+    float tx = smoothstep(0.0, u_left_fade, frag_px.x - u_rect.x);
+    float ty = smoothstep(0.0, 28.0 * u_ppp, frag_px.y - u_rect.y);
+    left_t = tx * mix(ty, 1.0, tx);
+  }
   cov *= left_t;
   if (cov <= 0.001) {
     discard;
