@@ -366,17 +366,16 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
         true,
     );
     // Each artist opens their own page (features included); the album follows the
-    // artist behind an em dash, as the reference writes the line.
+    // artist behind an em dash, unless it is a single sharing the song title.
+    let show_album = track.album.as_ref().filter(|a| !a.name.is_empty() && !a.name.trim().eq_ignore_ascii_case(track.title.trim()));
     let mut line = track.artist_line();
-    if let Some(album) = &track.album
-        && !album.name.is_empty()
-    {
+    if let Some(album) = show_album {
         line = format!("{line} — {}", album.name);
     }
     let line_w = text_w;
     let line_rect = widgets::linked_text(ui, pos2(x0, info_y + 21.0), &line, &track.artists, theme::regular(15.0), theme::text_dim(), line_w, &mut app.actions);
     // The album after the em dash opens its page too, underlined like the artists.
-    if let Some(album) = track.album.as_ref().filter(|a| !a.name.is_empty())
+    if let Some(album) = show_album
         && let Some(id) = album.id.clone()
     {
         let g = widgets::galley(ui, &line, theme::regular(15.0), theme::text_dim(), line_w);

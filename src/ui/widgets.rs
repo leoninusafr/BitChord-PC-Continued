@@ -221,6 +221,19 @@ pub fn linked_text(
         if resp.clicked() {
             acts.push(Action::Open(Target::Artist(id.clone())));
         }
+        let artist_id = id.clone();
+        let artist_name = l.name.clone();
+        resp.context_menu(|ui| {
+            ui.set_width(210.0);
+            ui.add_space(3.0);
+            if menu_action(ui, Some(icon::USER), &format!("Go to {artist_name}")) {
+                acts.push(Action::Open(Target::Artist(artist_id.clone())));
+            }
+            if menu_action_block(ui, &format!("Block {artist_name}")) {
+                acts.push(Action::BlockArtist(artist_id.clone(), artist_name.clone()));
+            }
+            ui.add_space(3.0);
+        });
     }
     ui.painter().galley(pos, g, color);
     rect
@@ -785,15 +798,13 @@ fn menu_action_star(ui: &mut Ui, liked: bool, label: &str) -> bool {
 
 /// Draw Spotify-style minus circle icon (⊖)
 pub fn draw_minus_circle(ui: &Ui, center: Pos2, radius: f32, stroke_color: Color32, stroke_width: f32) {
-    let cx = center.x.round();
-    let cy = center.y.round();
+    let cx = center.x;
+    let cy = center.y;
     let circle_center = pos2(cx, cy);
     ui.painter().circle_stroke(circle_center, radius, egui::Stroke::new(stroke_width, stroke_color));
-    let bar_half_w = (radius * 0.52).round();
-    // Offset by -0.5px so subpixel antialiasing places the stroke dead-center within the circle stroke
-    let line_y = cy - 0.5;
+    let bar_half_w = radius * 0.50;
     ui.painter().line_segment(
-        [pos2(cx - bar_half_w, line_y), pos2(cx + bar_half_w, line_y)],
+        [pos2(cx - bar_half_w, cy), pos2(cx + bar_half_w, cy)],
         egui::Stroke::new(stroke_width, stroke_color),
     );
 }
@@ -820,6 +831,9 @@ pub fn song_menu(ui: &mut Ui, t: &Track, liked: bool, remove: Option<usize>, que
         let artist_name = t.artists.iter().find(|a| a.id.as_deref() == Some(artist_id)).map(|a| a.name.as_str()).unwrap_or("Artist");
         if menu_action(ui, Some(icon::USER), &format!("Go to {artist_name}")) {
             acts.push(Action::Open(Target::Artist(artist_id.to_string())));
+        }
+        if menu_action_block(ui, &format!("Block {artist_name}")) {
+            acts.push(Action::BlockArtist(artist_id.to_string(), artist_name.to_string()));
         }
     }
     if let Some(album) = &t.album {
