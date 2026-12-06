@@ -1399,8 +1399,15 @@ pub fn skeleton(ui: &mut Ui, time: f64, rows: usize, card: f32) {
 /// allowing the ScrollArea content to keep scrolling behind the frosted player bar.
 pub fn scroll_bar_rect_above_bar(ui: &Ui, bar_pad: f32) -> Rect {
     let r = ui.available_rect_before_wrap();
-    let top = (r.top() + 50.0).min(r.bottom());
-    let right = r.right().min(ui.ctx().content_rect().right() - 12.0);
+    Rect::from_min_max(r.min, pos2(r.right(), (r.bottom() - bar_pad).max(r.top() + 40.0)))
+}
+
+/// Rect for a vertical scrollbar between `top_pad` (below the top bar) and `bar_pad`
+/// (above the player bar), with a stable right edge that never jumps to the window border.
+pub fn scroll_bar_rect_between(ui: &Ui, top_pad: f32, bar_pad: f32) -> Rect {
+    let r = ui.available_rect_before_wrap();
+    let top = (r.top() + top_pad).min(r.bottom());
+    let right = r.right().min(ui.ctx().content_rect().right() - 28.0);
     Rect::from_min_max(pos2(r.left(), top), pos2(right, (r.bottom() - bar_pad).max(top + 40.0)))
 }
 

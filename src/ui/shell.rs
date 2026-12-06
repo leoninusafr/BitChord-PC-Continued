@@ -1963,9 +1963,8 @@ fn volume_slider_apple(app: &mut App, ui: &mut Ui, slider: Rect, speaker: Rect, 
     // Slider interaction
     let vresp = ui.interact(slider, ui.scope_id().with(salt), Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::PointingHand);
     vresp.widget_info(|| egui::WidgetInfo::slider(true, vol as f64, "Volume"));
-    let is_down = ui.input(|i| i.pointer.primary_down());
     let pointer_pos = ui.input(|i| i.pointer.latest_pos());
-    let active = vresp.hovered() || vresp.dragged() || (is_down && vresp.contains_pointer());
+    let active = vresp.hovered() || vresp.dragged();
     let vh = crate::glass::spring_val(&ctx, ui.scope_id().with((salt, "apple-h")), if active { 1.0 } else { 0.0 }, crate::glass::Tuning::SNAP).clamp(0.0, 1.0);
 
     // Volume slider geometry: 4.0px idle, 8.0px hover/drag (harmonized with seekbar!)
@@ -2005,8 +2004,8 @@ fn volume_slider_apple(app: &mut App, ui: &mut Ui, slider: Rect, speaker: Rect, 
         ui.painter().rect_filled(fill, fill_corners, app.accent_color());
     }
 
-    // Direct click, hold or drag sets volume instantly
-    if (vresp.dragged() || vresp.clicked() || (active && is_down)) && let Some(p) = pointer_pos {
+    // Direct click or drag started on the slider sets volume (never hijack scrollbar drags)
+    if (vresp.dragged() || vresp.clicked()) && let Some(p) = pointer_pos {
         let new_vol = ((p.x - track_r.left()) / track_r.width()).clamp(0.0, 1.0);
         app.audio.set_volume(new_vol);
     }

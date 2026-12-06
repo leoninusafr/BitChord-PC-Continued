@@ -55,7 +55,7 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
     let mut area = egui::ScrollArea::vertical()
         .id_salt(("page", &page))
         .auto_shrink(false)
-        .scroll_bar_rect(widgets::scroll_bar_rect_above_bar(ui, bar_pad))
+        .scroll_bar_rect(widgets::scroll_bar_rect_between(ui, 50.0, bar_pad))
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible);
     // Dev hook: YTM_SCROLL=<px> pins the page scroll, for screenshots of lower sections.
     if let Some(y) = super::dev_var("YTM_SCROLL").and_then(|v| v.parse::<f32>().ok()) {
