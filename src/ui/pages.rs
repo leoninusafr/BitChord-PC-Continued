@@ -535,12 +535,12 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
     }
 
     let filter_id = egui::Id::unique("search-category-filter");
-    let mut filter = ui.data(|d| d.get_temp::<u8>(filter_id).unwrap_or(0));
+    let mut filter = ui.data(|d| d.get_temp::<u8>(filter_id).unwrap_or(0)).min(4);
 
-    // Category filter pills: All, Songs, Playlists, Artists, Albums, Spotify
+    // Category filter pills: All, Songs, Playlists, Artists, Albums
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        let tabs = [(0, "All"), (1, "Songs"), (2, "Playlists"), (3, "Artists"), (4, "Albums"), (5, "Spotify")];
+        let tabs = [(0, "All"), (1, "Songs"), (2, "Playlists"), (3, "Artists"), (4, "Albums")];
         for (idx, label) in tabs {
             if widgets::chip(ui, label, filter == idx).clicked() {
                 filter = idx;
@@ -710,7 +710,11 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
     // (handling joined words like "newjack" -> "New Jack", German "von", and artist+title matches)
     // while keeping original catalog rank for lyrics or broad queries.
     let norm_flat = |s: &str| -> String {
-        s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+        use unicode_normalization::UnicodeNormalization;
+        s.nfd()
+            .filter(|c| !unicode_normalization::char::is_combining_mark(*c) && c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
     };
     let q_tokens: Vec<String> = q
         .split_whitespace()
@@ -720,33 +724,31 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
         .collect();
     let q_clean_flat: String = q_tokens.join("");
     let relevance = |title: &str, artist_line: &str, base_idx: usize, dual_hit: bool| -> (i32, usize) {
-        let t_low = title.to_lowercase();
-        let a_low = artist_line.to_lowercase();
         let t_flat = norm_flat(title);
         let a_flat = norm_flat(artist_line);
         let combined_flat = format!("{t_flat}{a_flat}");
-        let mut s = if dual_hit { 6 } else { 0 };
+        let mut s = if dual_hit { 8 } else { 0 };
         if !q_clean_flat.is_empty() {
             if t_flat == q_clean_flat {
                 s += 30;
             } else if t_flat.contains(&q_clean_flat) {
-                s += 18;
+                s += 16;
             } else if combined_flat.contains(&q_clean_flat) {
-                s += 15;
+                s += 14;
             }
         }
         let mut title_hits = 0i32;
         let mut artist_hits = 0i32;
         for tok in &q_tokens {
-            let in_t = t_flat.contains(tok) || t_low.contains(tok);
-            let in_a = a_flat.contains(tok) || a_low.contains(tok);
+            let in_t = t_flat.contains(tok);
+            let in_a = a_flat.contains(tok);
             if in_t {
                 title_hits += 1;
                 s += 6;
             }
             if in_a {
                 artist_hits += 1;
-                s += 8;
+                s += 10;
             }
         }
         if title_hits > 0 && artist_hits > 0 {
@@ -755,7 +757,6 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
         if !q_tokens.is_empty() && (title_hits + artist_hits) as usize >= q_tokens.len() {
             s += 14;
         }
-        // Subtle boost for top Spotify hits on lyric/fuzzy queries when YTM didn't match well
         (s, base_idx)
     };
 
@@ -769,13 +770,16 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
             if let Some(yi) = yt_tracks.iter().position(|yt| matches_yt(yt, st)) {
                 if !used_ytm[yi] {
                     used_ytm[yi] = true;
-                    let rel = relevance(&yt_tracks[yi].title, &yt_tracks[yi].artist_line(), yi.min(si), true);
-                    ranked.push((rel, UnifiedSong::Ytm(yi, &yt_tracks[yi])));
+                    let (mut s, idx) = relevance(&yt_tracks[yi].title, &yt_tracks[yi].artist_line(), yi.min(si), true);
+                    if si < 5 {
+                        s += (5 - si as i32) * 5;
+                    }
+                    ranked.push(((s, idx), UnifiedSong::Ytm(yi, &yt_tracks[yi])));
                 }
             } else {
                 let (mut s, idx) = relevance(&st.name, &a_line, si, false);
                 if si < 5 {
-                    s += (5 - si as i32) * 2;
+                    s += (5 - si as i32) * 5;
                 }
                 ranked.push(((s, idx + 2), UnifiedSong::Spotify(st)));
             }
@@ -871,7 +875,7 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
         _ => {
             // "All" tab: Unified Top Result + Top 4 Unified Songs, then Artists, Albums, More songs, Playlists
             ui.horizontal_top(|ui| {
-                if let Some(top) = yt_artists.first().filter(|a| a.title.eq_ignore_ascii_case(q)) {
+                if let Some(top) = yt_artists.first().filter(|a| !q_clean_flat.is_empty() && norm_flat(&a.title) == q_clean_flat) {
                     top_result(ui, top, false, acts);
                 } else if let Some(first_song) = combined_songs.first() {
                     let c = match first_song {

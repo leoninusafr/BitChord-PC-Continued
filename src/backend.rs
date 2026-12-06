@@ -810,35 +810,55 @@ impl Backend {
                     // A music video's radio is songs too (no music videos in auto radio).
                     let song = self.song_version(&seed, song_of.as_ref(), PREFETCH_SONG_WAIT).await;
                     let from = song.as_ref().map_or(&seed, |s| &s.id);
-                    let mut tracks = ytm::radio(api, from, false, 50).await?;
+                    let seed_artist_id = song_of
+                        .as_ref()
+                        .or(song.as_ref())
+                        .and_then(|s| s.artists.first())
+                        .and_then(|a| a.id.clone());
+                    let radio_fut = ytm::radio(api, from, me, 50);
+                    let sim_fut = async {
+                        if let Some(aid) = seed_artist_id.as_deref() {
+                            tokio::time::timeout(std::time::Duration::from_millis(1200), ytm::artist(api, aid))
+                                .await
+                                .ok()
+                                .and_then(Result::ok)
+                                .map(|ap| ap.similar.into_iter().map(|c| c.title.to_lowercase()).collect::<std::collections::HashSet<String>>())
+                                .unwrap_or_default()
+                        } else {
+                            std::collections::HashSet::new()
+                        }
+                    };
+                    let (radio_res, similar_artists) = tokio::join!(radio_fut, sim_fut);
+                    let mut tracks = radio_res?;
                     let filter_ai = self.anti_ai.load(std::sync::atomic::Ordering::Relaxed);
                     let ai_set = self.ai_artists.read().unwrap();
                     // The radio starts with its seed, which is playing already.
                     tracks.retain(|t| t.id != *from && !t.music_video && (!filter_ai || !is_ai_slop(t, &ai_set)));
                     drop(ai_set);
-                    // Keep tracks that share an artist with the seed song near the front so autoplay drifts less.
+                    // Keep tracks that share an artist or similar-style artist near the front so autoplay drifts less.
                     let seed_artists: std::collections::HashSet<String> = song_of
                         .as_ref()
                         .or(song.as_ref())
                         .map(|s| s.artists.iter().map(|a| a.name.to_lowercase()).collect())
                         .unwrap_or_default();
-                    if !seed_artists.is_empty() {
-                        let (same, rest): (Vec<_>, Vec<_>) = tracks
-                            .into_iter()
-                            .partition(|t| t.artists.iter().any(|a| seed_artists.contains(&a.name.to_lowercase())));
+                    if !seed_artists.is_empty() || !similar_artists.is_empty() {
+                        let (same, rest): (Vec<_>, Vec<_>) = tracks.into_iter().partition(|t| {
+                            t.artists.iter().any(|a| {
+                                let low = a.name.to_lowercase();
+                                seed_artists.contains(&low) || similar_artists.contains(&low)
+                            })
+                        });
                         let mut merged = Vec::with_capacity(same.len() + rest.len());
                         let (mut si, mut ri) = (same.into_iter(), rest.into_iter());
-                        // Interleave: up to 1 same-artist track every 3 radio tracks so the vibe stays cohesive.
+                        // Interleave: alternate cohesive same/similar-style tracks with broader radio picks.
                         loop {
                             let mut pushed = false;
-                            for _ in 0..3 {
-                                if let Some(r) = ri.next() {
-                                    merged.push(r);
-                                    pushed = true;
-                                }
-                            }
                             if let Some(s) = si.next() {
                                 merged.push(s);
+                                pushed = true;
+                            }
+                            if let Some(r) = ri.next() {
+                                merged.push(r);
                                 pushed = true;
                             }
                             if !pushed {
