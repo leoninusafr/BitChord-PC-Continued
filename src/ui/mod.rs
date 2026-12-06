@@ -1844,16 +1844,15 @@ impl eframe::App for App {
             screen.left()
         };
         if !self.fullscreen && !covered {
+            let right_fill = theme::panel(app_style.sidebar_alpha.clamp(0.0, 1.0).max(0.35));
             let drawer_top = (titlebar::top_margin(14, 42.0) + 50).min(127);
             let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
             if q > 0.01 {
                 egui::Panel::right("queue").resizable(false)
                     .exact_size(280.0 * q)
                     .frame(egui::Frame::new()
-                        .fill(theme::panel(0.48))
-                        .stroke(egui::Stroke::new(1.0, theme::glass(0.12)))
-                        .corner_radius(egui::CornerRadius { nw: 12, ne: 0, se: 0, sw: 0 })
-                        .outer_margin(egui::Margin { left: 4, right: 0, top: drawer_top, bottom: 0 })
+                        .fill(right_fill)
+                        .outer_margin(egui::Margin { left: 0, right: 0, top: drawer_top, bottom: 0 })
                         .inner_margin(egui::Margin::same(14)))
                     .show_separator_line(false)
                     .show(ui, |ui| shell::queue_drawer(self, ui));
@@ -1869,10 +1868,8 @@ impl eframe::App for App {
                 };
                 let resp = dp
                     .frame(egui::Frame::new()
-                        .fill(theme::panel(0.48))
-                        .stroke(egui::Stroke::new(1.0, theme::glass(0.12)))
-                        .corner_radius(egui::CornerRadius { nw: 12, ne: 0, se: 0, sw: 0 })
-                        .outer_margin(egui::Margin { left: 4, right: 0, top: drawer_top, bottom: 0 })
+                        .fill(right_fill)
+                        .outer_margin(egui::Margin { left: 0, right: 0, top: drawer_top, bottom: 0 })
                         .inner_margin(egui::Margin::same(14)))
                     .show_separator_line(false)
                     .show(ui, |ui| details::details_panel(self, ui));
