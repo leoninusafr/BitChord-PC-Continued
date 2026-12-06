@@ -423,9 +423,13 @@ impl Client {
             } else {
                 self.http.delete(&track_url)
             };
-            let _ = req.bearer_auth(&self.access_token).header("Content-Length", "0").send().await;
+            let resp = req.bearer_auth(&self.access_token).header("Content-Length", "0").send().await?;
+            if !resp.status().is_success() {
+                anyhow::bail!("Spotify rejected library write ({})", resp.status());
+            }
+            return Ok(());
         }
-        Ok(())
+        anyhow::bail!("Track not found on Spotify")
     }
 
     async fn search_desktop_with_uris(&self, query: &str, limit: usize) -> Result<(Vec<(String, Track)>, Vec<Entry>)> {

@@ -69,15 +69,10 @@ impl Queue {
         self.original_tracks = tracks.clone();
         self.fill = fill;
         if self.shuffle && !tracks.is_empty() {
-            if start == 0 && tracks.len() > 1 {
-                // Starting a playlist with shuffle enabled: pick a random start track by shuffling all
-                super::shuffle(&mut tracks);
-                self.index = Some(0);
-            } else {
-                // User clicked a specific song: start with it and shuffle upcoming songs around it
-                let picked = start.min(tracks.len() - 1);
-                tracks.swap(0, picked);
-                self.index = Some(0);
+            let picked = start.min(tracks.len() - 1);
+            tracks.swap(0, picked);
+            self.index = Some(0);
+            if tracks.len() > 1 {
                 super::shuffle(&mut tracks[1..]);
             }
             if let Some(fill) = &mut self.fill {

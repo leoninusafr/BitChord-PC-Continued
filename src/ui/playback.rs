@@ -183,12 +183,18 @@ impl App {
 
     /// `fill`: the queue is a playlist still coming in, and its other songs follow.
     pub(super) fn play_list_filling(&mut self, tracks: Vec<Track>, start: usize, fill: Option<QueueFill>) {
+        let single_auto = tracks.len() == 1 && fill.is_none() && self.autoplay;
         if !self.queue.replace(tracks, start, fill) {
             return;
         }
         // Whatever was about to play doesn't.
         self.play_pending = None;
+        self.radio_pending = false;
         self.play_current();
+        if single_auto && let Some(t) = self.queue.current().cloned() {
+            self.radio_pending = true;
+            self.backend.request(Req::Radio { song_of: self.song_of(&t), seed: t.id });
+        }
     }
 
     /// Put last session's queue back, paused at the saved position, without loading audio.

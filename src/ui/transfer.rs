@@ -1429,8 +1429,8 @@ pub fn settings_section(app: &mut App, ui: &mut Ui) {
         super::pages::divider(ui);
         super::pages::setting_row(
             ui,
-            "2-Way Liked Songs Sync",
-            Some("Bidirectionally merges Spotify Liked Songs and YouTube Music Liked Music so both accounts have all songs without duplicates."),
+            "Spotify Liked Songs Sync",
+            Some("Imports your Spotify Liked Songs into YouTube Music without duplicates. Writing new likes back to Spotify is restricted by Spotify's web-player token."),
             |ui| {
                 super::pages::toggle(ui, &mut app.spotify_two_way_sync, "2-Way Spotify Sync");
             },
