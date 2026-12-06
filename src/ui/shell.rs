@@ -486,14 +486,6 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     0.05 * h
                 } + lift;
                 ui.painter().rect_filled(rect, 8.0, theme::glass(bg_alpha));
-                if is_active {
-                    // Subtle left active accent bar (3px)
-                    ui.painter().rect_filled(
-                        Rect::from_min_size(pos2(rect.left(), rect.top() + 8.0), vec2(3.0, 32.0)),
-                        1.5,
-                        accent,
-                    );
-                }
 
                 let img = Rect::from_center_size(pos2(rect.left() + ICON_X, rect.center().y), Vec2::splat(36.0));
                 if let Some(sp_thumb) = app.spotify_playlist_art(&c.title) {
@@ -502,21 +494,26 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     paint_cover(ui, img, &c.thumbs, theme::thumb_radius(), 1.0);
                 }
 
-                // Spotify-style direct play on cover hover (only when expanded!)
+                // Spotify-style direct play on cover hover, or 3 animated equalizer bars when actively playing
                 let cover_resp = ui.interact(img, resp.id.with("c_play"), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
-                let show_play = !collapsed && (h > 0.01 || is_active);
-                if show_play {
-                    let scrim = if is_playing { 0.45 } else { 0.38 * h };
-                    ui.painter().rect_filled(img, theme::thumb_radius(), Color32::from_black_alpha((scrim * 255.0) as u8));
-                    widgets::play_pause_glyph(ui, img.center(), 8.0, Color32::WHITE, is_playing);
-                } else if collapsed && is_active {
+                if !collapsed {
+                    if h > 0.01 {
+                        ui.painter().rect_filled(img, theme::thumb_radius(), Color32::from_black_alpha((0.40 * h * 255.0) as u8));
+                        widgets::play_pause_glyph(ui, img.center(), 8.0, Color32::WHITE, is_playing);
+                    } else if is_active {
+                        let scrim = if is_playing { 0.45 } else { 0.30 };
+                        ui.painter().rect_filled(img, theme::thumb_radius(), Color32::from_black_alpha((scrim * 255.0) as u8));
+                        let t_now = ui.ctx().input(|i| i.time);
+                        widgets::equalizer(ui, img.shrink(10.0), t_now, is_playing, Color32::WHITE);
+                    }
+                } else if is_active {
                     // In collapsed icon-rail mode: accent indicator ring around cover so user sees it's playing
                     ui.painter().rect_stroke(img.expand(1.5), theme::thumb_radius() + 1.5, egui::Stroke::new(2.0, accent), egui::StrokeKind::Outside);
                 }
 
                 if a > 0.0 {
-                    let right_pad = if is_active { 36.0 } else { 20.0 };
+                    let right_pad = 16.0;
                     let max_w = (rect.right() - (img.right() + 10.0) - right_pad).max(10.0);
                     let title_col = if is_active {
                         accent
@@ -527,12 +524,6 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     };
                     text_at(ui, pos2(img.right() + 10.0, rect.top() + 7.0), &c.title, if is_active || selected { theme::semibold(13.5) } else { theme::regular(13.5) }, theme::with_alpha(title_col, a), max_w);
                     text_at(ui, pos2(img.right() + 10.0, rect.top() + 26.0), &c.subtitle, theme::regular(12.0), theme::with_alpha(theme::text_dim(), a), max_w);
-
-                    // Right speaker icon when this playlist is actively playing
-                    if is_active {
-                        let spk_center = pos2(rect.right() - 16.0, rect.center().y);
-                        widgets::icon_at(ui, spk_center, icon::VOLUME_2, 14.0, accent);
-                    }
                 }
                 egui::Popup::context_menu(&resp).show(|ui| {
                     ui.set_min_width(200.0);
@@ -862,7 +853,11 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
     ui.painter().circle_filled(home_r.center(), BTN_RADIUS, theme::glass(if is_home { 0.16 } else { 0.06 + 0.08 * hh }));
     glyphs::draw(ui, home_r.center(), 18.0, glyphs::HOME, if is_home { Color32::WHITE } else { theme::lerp_color(theme::text_dim(), theme::text(), hh) });
     if home_resp.clicked() {
-        app.actions.push(Action::Go(Page::Home));
+        if is_home {
+            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("page-scroll-top-req"), true));
+        } else {
+            app.actions.push(Action::Go(Page::Home));
+        }
     }
 
     // Centered Search Pill (keep clear button area separate so clicks on X are never stolen)

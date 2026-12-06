@@ -216,9 +216,26 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
     // Artwork alone: centered.
     let col_art = Rect::from_center_size(content.center(), vec2(content.width().min(content.height() * 0.9), content.height()));
     let slide = 72.0;
+    let preload_px = if lyrics_only {
+        ((art_side(cs, col_art) * ppp) as u32).max(544)
+    } else {
+        let frac = if cs.layout == Layout::CoverHero { 0.5 } else { 0.42 };
+        let col_w = content.width() * frac;
+        let col_panel = if cs.side == Side::Right {
+            Rect::from_min_size(pos2(content.right() - col_w, content.top()), vec2(col_w, content.height()))
+        } else {
+            Rect::from_min_size(content.min, vec2(col_w, content.height()))
+        };
+        ((art_side(cs, col_art).max(art_side(cs, col_panel)) * ppp) as u32).max(544)
+    };
+    if app.active_downloads == 0
+        && let Some(next_track) = app.queue.upcoming()
+    {
+        widgets::preload_cover(ui.ctx(), &next_track.thumbs, preload_px);
+    }
     let right = if lyrics_only {
         // No cover column next to the panel: the artwork fades in from the left as the panel leaves.
-        let px = ((art_side(cs, col_art) * ppp) as u32).max(544);
+        let px = preload_px;
         if art_vis > 0.001 {
             let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(content));
             cui.multiply_opacity(art_vis);
@@ -239,7 +256,7 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
         };
         let col = Rect::from_min_max(col_art.min.lerp(col_panel.min, glide), col_art.max.lerp(col_panel.max, glide));
         // One image size for the whole glide, the bigger of its two ends.
-        let px = ((art_side(cs, col_art).max(art_side(cs, col_panel)) * ppp) as u32).max(544);
+        let px = preload_px;
         cover_column(app, ui, col, &track, no_lyrics, now, px);
         if cs.side == Side::Right {
             Rect::from_min_max(content.min, pos2(col_panel.left() - 28.0, content.bottom()))

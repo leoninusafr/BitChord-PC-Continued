@@ -283,6 +283,7 @@ impl App {
                 }
             }
             Resp::Downloaded { title, path } => {
+                self.active_downloads = self.active_downloads.saturating_sub(1);
                 log::info!("downloaded to {}", path.display());
                 self.toast(format!("Downloaded \u{201c}{title}\u{201d}"));
             }

@@ -58,8 +58,12 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
         .scroll_bar_rect(widgets::scroll_bar_rect_between(ui, 50.0, bar_pad))
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible);
     // Dev hook: YTM_SCROLL=<px> pins the page scroll, for screenshots of lower sections.
+    let scroll_top_id = egui::Id::unique("page-scroll-top-req");
     if let Some(y) = super::dev_var("YTM_SCROLL").and_then(|v| v.parse::<f32>().ok()) {
         area = area.vertical_scroll_offset(y);
+    } else if ui.ctx().data_mut(|d| d.get_temp::<bool>(scroll_top_id).unwrap_or(false)) {
+        ui.ctx().data_mut(|d| d.insert_temp(scroll_top_id, false));
+        area = area.vertical_scroll_offset(0.0);
     }
     let out = area.show(ui, |ui| {
         ui.set_max_width((ui.available_width() - 20.0).max(0.0));
@@ -86,6 +90,23 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
     selection_bar(app, ui.ctx(), &page, out.inner_rect);
     // Infinite scroll on home: fetch the next shelves when nearing the bottom.
     if page == Page::Home {
+        if out.state.clamped_offset().y > 450.0 {
+            let btn_rect = Rect::from_min_size(
+                pos2(out.inner_rect.right() - 96.0, out.inner_rect.bottom() - bar_pad - 44.0),
+                vec2(76.0, 30.0),
+            );
+            let bui = ui.new_child(egui::UiBuilder::new().max_rect(btn_rect));
+            let resp = bui.interact(btn_rect, ui.scope_id().with("home-top-pill"), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("Back to top");
+            let bg = if resp.hovered() { theme::glass(0.24) } else { theme::glass(0.16) };
+            bui.painter().rect_filled(btn_rect, 15.0, bg);
+            bui.painter().rect_stroke(btn_rect, 15.0, egui::Stroke::new(1.0, theme::glass(0.18)), egui::StrokeKind::Inside);
+            bui.painter().text(btn_rect.center(), Align2::CENTER_CENTER, "↑ Top", theme::semibold(12.0), Color32::WHITE);
+            if resp.clicked() {
+                ui.ctx().data_mut(|d| d.insert_temp(scroll_top_id, true));
+            }
+        }
         let remaining = out.content_size.y - (out.state.clamped_offset().y + out.inner_rect.height());
         if let Some(h) = &mut app.home {
             // A failed fetch reports nothing (it's a quiet request): allow a retry later.

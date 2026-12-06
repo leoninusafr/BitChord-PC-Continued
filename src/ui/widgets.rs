@@ -480,6 +480,31 @@ pub fn paint_cover_xfade_px(ui: &Ui, site: egui::Id, rect: Rect, thumbs: &[Thumb
         uv = Rect::from_center_size(c, half * 2.0);
     }
     let url = steady_url(ui.ctx(), &t.url, px);
+    let ready = matches!(egui::Image::new(&url).load_for_size(ui.ctx(), rect.size()), Ok(egui::load::TexturePoll::Ready { .. }));
+    if !ready {
+        for &fallback_px in &[120u32, 226] {
+            if fallback_px < px {
+                let fb_url = sized(&t.url, fallback_px);
+                if matches!(egui::Image::new(&fb_url).load_for_size(ui.ctx(), Vec2::splat(fallback_px as f32)), Ok(egui::load::TexturePoll::Ready { .. })) {
+                    paint_remote(ui, &fb_url, rect, radius, uv, Color32::WHITE);
+                    break;
+                }
+            }
+        }
+        // Subtle loading indicator in the bottom-right corner while full resolution loads.
+        let c = pos2(rect.right() - 14.0, rect.bottom() - 14.0);
+        ui.painter().circle_filled(c, 8.5, Color32::from_black_alpha(120));
+        let t_now = ui.ctx().input(|i| i.time);
+        let a0 = (t_now * 4.5) as f32;
+        let pts: Vec<Pos2> = (0..=10)
+            .map(|i| {
+                let ang = a0 + (i as f32 / 10.0) * std::f32::consts::TAU * 0.65;
+                pos2(c.x + ang.cos() * 4.5, c.y + ang.sin() * 4.5)
+            })
+            .collect();
+        ui.painter().add(egui::Shape::line(pts, egui::Stroke::new(1.5, Color32::from_white_alpha(200))));
+        ui.ctx().request_repaint();
+    }
     cover_xfade(ui, site, rect, radius, &url, uv, Color32::WHITE);
 }
 
