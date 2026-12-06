@@ -1558,6 +1558,38 @@ impl eframe::App for App {
                 ctx.request_repaint_after(due - now_inst);
             }
         }
+        {
+            let sp_retry_id = egui::Id::unique("sp-auto-retry");
+            let acc = self.transfer.account.lock().unwrap().clone();
+            match acc {
+                crate::transfer::Account::Failed(ref err) if self.transfer.cookie().is_some() => {
+                    let low = err.to_ascii_lowercase();
+                    let needs_login = low.contains("expired") || low.contains("sign in") || low.contains("401") || low.contains("unauthorized") || low.contains("cookie");
+                    if !needs_login {
+                        let (mut tries, mut due) = ctx.data(|d| d.get_temp::<(u8, Option<std::time::Instant>)>(sp_retry_id).unwrap_or((0, None)));
+                        let now_inst = std::time::Instant::now();
+                        if due.is_none() && tries < 3 {
+                            tries += 1;
+                            let delay = std::time::Duration::from_secs(match tries { 1 => 3, 2 => 6, _ => 12 });
+                            due = Some(now_inst + delay);
+                            ctx.data_mut(|d| d.insert_temp(sp_retry_id, (tries, due)));
+                            ctx.request_repaint_after(delay);
+                        } else if let Some(at) = due {
+                            if now_inst >= at {
+                                ctx.data_mut(|d| d.insert_temp(sp_retry_id, (tries, None::<std::time::Instant>)));
+                                self.transfer.retry_account(&self.backend);
+                            } else {
+                                ctx.request_repaint_after(at - now_inst);
+                            }
+                        }
+                    }
+                }
+                crate::transfer::Account::SignedIn { .. } | crate::transfer::Account::SignedOut => {
+                    ctx.data_mut(|d| d.remove::<(u8, Option<std::time::Instant>)>(sp_retry_id));
+                }
+                _ => {}
+            }
+        }
         self.skip_segments(ctx, now);
         // System media controls and taskbar buttons follow the player however it changed.
         let playing = self.playing() || self.buffering;

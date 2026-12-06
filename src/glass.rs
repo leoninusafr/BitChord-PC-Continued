@@ -399,7 +399,7 @@ void main() {
 
   c = mix(c, vec3(1.0), u_bright * left_t);
   if (u_left_fade > 0.5 && u_left_color.a > 0.001 && left_t < 0.999) {
-    vec3 raw_bg = sample_blur(frag_px, 0.0);
+    vec3 raw_bg = sample_blur(frag_px, blur);
     vec3 left_col = mix(raw_bg, u_left_color.rgb, u_left_color.a);
     c = mix(left_col, c, left_t);
   }

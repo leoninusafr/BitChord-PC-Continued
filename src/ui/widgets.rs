@@ -1097,10 +1097,8 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
         }
         x += 54.0;
     }
-    let has_dur = t.duration.is_some();
     let dur_right = rect.right() - 36.0;
-    let dur_w = if has_dur { 46.0 } else { 0.0 };
-    let text_right = if has_dur { dur_right - dur_w - 6.0 } else { dur_right };
+    let text_right = dur_right - 46.0 - 6.0;
     let avail = (text_right - x).max(10.0);
     let wide = avail > 520.0;
     // Album rows (numbered) are just song name and plays; other rows are
@@ -1108,7 +1106,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     let album_row = o.number.is_some();
     let (title_w, plays_x, album_x) = match (wide, o.show_album, t.plays) {
         (true, true, Some(_)) => (avail * 0.45, Some(x + avail * 0.82), Some(x + avail * 0.5)),
-        (true, true, None) => (avail * 0.55, None, Some(x + avail * 0.6)),
+        (true, true, None) => (avail * 0.45, None, Some(x + avail * 0.5)),
         (true, false, Some(_)) => (avail * 0.78, Some(x + avail * 0.82), None),
         _ => (avail, None, None),
     };
@@ -1402,45 +1400,6 @@ pub fn skeleton(ui: &mut Ui, time: f64, rows: usize, card: f32) {
 pub fn scroll_bar_rect_above_bar(ui: &Ui, bar_pad: f32) -> Rect {
     let r = ui.available_rect_before_wrap();
     Rect::from_min_max(r.min, pos2(r.right(), (r.bottom() - bar_pad).max(r.top() + 40.0)))
-}
-
-/// Browser-style middle-click autoscroll inside any ScrollArea.
-pub fn middle_click_autoscroll(ui: &mut Ui, id: egui::Id) {
-    let ctx = ui.ctx().clone();
-    let view = ui.clip_rect();
-    let (mid_clicked, any_other_down, esc, pointer_pos, dt) = ui.input(|i| {
-        (
-            i.pointer.button_clicked(egui::PointerButton::Middle),
-            i.pointer.primary_pressed() || i.pointer.secondary_pressed(),
-            i.key_pressed(egui::Key::Escape),
-            i.pointer.latest_pos(),
-            i.stable_dt.min(0.05),
-        )
-    });
-    let mut anchor: Option<Pos2> = ctx.data(|d| d.get_temp(id));
-    if anchor.is_some() && (mid_clicked || any_other_down || esc) {
-        anchor = None;
-        ctx.data_mut(|d| d.remove::<Pos2>(id));
-    } else if anchor.is_none() && mid_clicked && let Some(p) = pointer_pos && view.contains(p) {
-        anchor = Some(p);
-        ctx.data_mut(|d| d.insert_temp(id, p));
-    }
-
-    if let Some(orig) = anchor {
-        ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
-        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, id));
-        painter.circle_filled(orig, 13.0, theme::panel(0.90));
-        painter.circle_stroke(orig, 13.0, egui::Stroke::new(1.0, theme::glass(0.28)));
-        painter.circle_filled(orig, 2.2, theme::text());
-        if let Some(p) = pointer_pos {
-            let dy = p.y - orig.y;
-            if dy.abs() > 10.0 {
-                let speed = (dy - 10.0 * dy.signum()) * 6.5;
-                ui.scroll_with_delta(vec2(0.0, -speed * dt));
-                ctx.request_repaint();
-            }
-        }
-    }
 }
 
 #[cfg(test)]

@@ -82,7 +82,6 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
         } else {
             ui.add_space(40.0 + bar_pad);
         }
-        widgets::middle_click_autoscroll(ui, egui::Id::unique("page-autoscroll"));
     });
     selection_bar(app, ui.ctx(), &page, out.inner_rect);
     // Infinite scroll on home: fetch the next shelves when nearing the bottom.

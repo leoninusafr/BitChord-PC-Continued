@@ -637,7 +637,6 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             if !app.fullscreen {
                 ui.add_space(app.bar_height());
             }
-            widgets::middle_click_autoscroll(ui, egui::Id::unique("sidebar-autoscroll"));
         });
     });
     if let Some(id) = hide {
@@ -1160,9 +1159,85 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
     } else {
         Vec::new()
     };
+    let personal_hits: Vec<super::RecentSearch> = if !typed.is_empty() {
+        let q_low = typed.to_lowercase();
+        let mut candidates: Vec<(u8, super::RecentSearch)> = Vec::new();
+        let mut seen = std::collections::HashSet::<String>::new();
+        let score = |text: &str| -> Option<u8> {
+            let low = text.to_lowercase();
+            if low.starts_with(&q_low) { Some(0) } else if low.contains(&q_low) { Some(1) } else { None }
+        };
+        for rec in &app.recent_searches {
+            if let Some(sc) = score(&rec.title) && seen.insert(rec.title.to_lowercase()) {
+                candidates.push((sc, rec.clone()));
+            }
+        }
+        if let Some(lib) = &app.library {
+            for c in lib.albums.iter().chain(&lib.playlists) {
+                for a in &c.links {
+                    if let Some(aid) = &a.id
+                        && let Some(sc) = score(&a.name)
+                        && seen.insert(format!("artist:{}", aid))
+                    {
+                        candidates.push((sc, super::RecentSearch {
+                            query: a.name.clone(),
+                            target: Some(Target::Artist(aid.clone())),
+                            title: a.name.clone(),
+                            subtitle: "Artist".to_owned(),
+                            thumb: c.thumbs.iter().max_by_key(|t| t.width).map(|t| t.url.clone()),
+                            round: true,
+                        }));
+                    }
+                }
+                if let Some(sc) = score(&c.title) && seen.insert(c.title.to_lowercase()) {
+                    candidates.push((sc + 2, super::RecentSearch {
+                        query: c.title.clone(),
+                        target: Some(c.target.clone()),
+                        title: c.title.clone(),
+                        subtitle: c.subtitle.clone(),
+                        thumb: c.thumbs.iter().max_by_key(|t| t.width).map(|t| t.url.clone()),
+                        round: c.round,
+                    }));
+                }
+            }
+        }
+        if let Some(hist) = &app.history {
+            for t in hist {
+                for a in &t.artists {
+                    if let Some(aid) = &a.id
+                        && let Some(sc) = score(&a.name)
+                        && seen.insert(format!("artist:{}", aid))
+                    {
+                        candidates.push((sc, super::RecentSearch {
+                            query: a.name.clone(),
+                            target: Some(Target::Artist(aid.clone())),
+                            title: a.name.clone(),
+                            subtitle: "Artist".to_owned(),
+                            thumb: t.thumbs.iter().max_by_key(|th| th.width).map(|th| th.url.clone()),
+                            round: true,
+                        }));
+                    }
+                }
+                if let Some(sc) = score(&t.title) && seen.insert(format!("song:{}", t.id)) {
+                    candidates.push((sc + 2, super::RecentSearch {
+                        query: t.title.clone(),
+                        target: Some(Target::Song(t.clone())),
+                        title: t.title.clone(),
+                        subtitle: format!("Song • {}", t.artist_line()),
+                        thumb: t.thumbs.iter().max_by_key(|th| th.width).map(|th| th.url.clone()),
+                        round: false,
+                    }));
+                }
+            }
+        }
+        candidates.sort_by_key(|(sc, _)| *sc);
+        candidates.into_iter().take(4).map(|(_, item)| item).collect()
+    } else {
+        Vec::new()
+    };
     // Through a press on a remove button too: its release briefly takes the box's focus.
     let show_recents = typed.is_empty() && !app.recent_searches.is_empty();
-    let show = (app.search_focused || app.forget_held) && (!app.suggestions.1.is_empty() || !sp_hits.is_empty() || show_recents) && !app.np_open;
+    let show = (app.search_focused || app.forget_held) && (!app.suggestions.1.is_empty() || !sp_hits.is_empty() || !personal_hits.is_empty() || show_recents) && !app.np_open;
     let t = theme::anim_bool(ctx, "suggest-open", show, 0.15);
     if t <= 0.0 {
         return;
@@ -1195,51 +1270,45 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                         app.search_refocus = true;
                     }
                     let now = ui.input(|i| i.time);
-                    if show_recents {
-                        for (ri, rec) in app.recent_searches.clone().into_iter().enumerate() {
-                            let is_song = matches!(&rec.target, Some(Target::Song(_)));
-                            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
-                            let resp = named(resp, &rec.title).on_hover_cursor(egui::CursorIcon::PointingHand);
-                            let h = theme::anim_bool(ui.ctx(), resp.id.with(("rec_sug", ri)), resp.contains_pointer(), 0.1);
-                            ui.painter().rect_filled(r, 8.0, theme::glass(0.08 * h));
-                            let thumb_r = Rect::from_center_size(pos2(r.left() + 22.0, r.center().y), Vec2::splat(28.0));
-                            if let Some(url) = &rec.thumb {
-                                let thumbs = vec![crate::model::Thumb { url: url.clone(), width: 120, height: 120 }];
-                                widgets::paint_cover(ui, thumb_r, &thumbs, if rec.round { 14.0 } else { 6.0 }, 1.0);
-                            } else {
-                                icon_at(ui, thumb_r.center(), icon::HISTORY, 15.0, theme::text_dim());
-                            }
-                            let text_w = r.width() - if is_song { 82.0 } else { 54.0 };
-                            if rec.subtitle.is_empty() {
-                                widgets::text_at(ui, pos2(r.left() + 44.0, r.center().y - 9.0), &rec.title, theme::semibold(13.5), theme::text(), text_w);
-                            } else {
-                                widgets::text_at(ui, pos2(r.left() + 44.0, r.top() + 6.0), &rec.title, theme::semibold(13.0), theme::text(), text_w);
-                                widgets::text_at(ui, pos2(r.left() + 44.0, r.top() + 23.0), &rec.subtitle, theme::regular(11.5), theme::text_dim(), text_w);
-                            }
-                            if is_song && h > 0.0 {
-                                let play_center = pos2(r.right() - 22.0, r.center().y);
-                                let acc = app.accent_color();
-                                ui.painter().circle_filled(play_center, 13.0, acc);
-                                let fg = if (acc.r() as u32 + acc.g() as u32 + acc.b() as u32) > 480 {
-                                    Color32::from_rgb(12, 12, 12)
-                                } else {
-                                    theme::text()
-                                };
-                                icon_at(ui, play_center, icon::PLAY, 11.0, fg);
-                            }
-                            if resp.is_pointer_button_down_on() || resp.clicked() {
-                                app.suggestions = Default::default();
-                                app.search_focused = false;
-                                ui.ctx().memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id); });
-                                match rec.target {
-                                    Some(Target::Song(t)) => app.actions.push(Action::Play(vec![t], 0)),
-                                    Some(target) => app.actions.push(Action::Open(target)),
-                                    None => app.actions.push(Action::Go(Page::Search(rec.query))),
-                                }
-                                break;
-                            }
+                    let list_items = if show_recents { app.recent_searches.clone() } else { personal_hits };
+                    for (ri, rec) in list_items.into_iter().enumerate() {
+                        let is_song = matches!(&rec.target, Some(Target::Song(_)));
+                        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+                        let resp = named(resp, &rec.title).on_hover_cursor(egui::CursorIcon::PointingHand);
+                        let h = theme::anim_bool(ui.ctx(), resp.id.with(("rec_sug", ri)), resp.contains_pointer(), 0.1);
+                        ui.painter().rect_filled(r, 8.0, theme::glass(0.08 * h));
+                        let thumb_r = Rect::from_center_size(pos2(r.left() + 22.0, r.center().y), Vec2::splat(28.0));
+                        let thumb_rad = if rec.round { 14.0 } else { 6.0 };
+                        if let Some(url) = &rec.thumb {
+                            let thumbs = vec![crate::model::Thumb { url: url.clone(), width: 120, height: 120 }];
+                            widgets::paint_cover(ui, thumb_r, &thumbs, thumb_rad, 1.0);
+                        } else {
+                            icon_at(ui, thumb_r.center(), icon::HISTORY, 15.0, theme::text_dim());
                         }
-                    } else {
+                        if is_song && h > 0.0 {
+                            ui.painter().rect_filled(thumb_r, thumb_rad, Color32::from_black_alpha((180.0 * h) as u8));
+                            icon_at(ui, thumb_r.center(), icon::PLAY, 12.0, Color32::WHITE);
+                        }
+                        let text_w = r.width() - 56.0;
+                        if rec.subtitle.is_empty() {
+                            widgets::text_at(ui, pos2(r.left() + 44.0, r.center().y - 9.0), &rec.title, theme::semibold(13.5), theme::text(), text_w);
+                        } else {
+                            widgets::text_at(ui, pos2(r.left() + 44.0, r.top() + 6.0), &rec.title, theme::semibold(13.0), theme::text(), text_w);
+                            widgets::text_at(ui, pos2(r.left() + 44.0, r.top() + 23.0), &rec.subtitle, theme::regular(11.5), theme::text_dim(), text_w);
+                        }
+                        if resp.is_pointer_button_down_on() || resp.clicked() {
+                            app.suggestions = Default::default();
+                            app.search_focused = false;
+                            ui.ctx().memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id); });
+                            match rec.target {
+                                Some(Target::Song(t)) => app.actions.push(Action::Play(vec![t], 0)),
+                                Some(target) => app.actions.push(Action::Open(target)),
+                                None => app.actions.push(Action::Go(Page::Search(rec.query))),
+                            }
+                            break;
+                        }
+                    }
+                    if !show_recents {
                     for (i, s) in app.suggestions.1.clone().into_iter().enumerate() {
                         let term = s.text;
                         // The removed one folds away, and the rows below slide up into its place.
@@ -1318,18 +1387,11 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                         ui.painter().rect_filled(r, 8.0, theme::glass(0.08 * h));
                         let thumb_r = Rect::from_center_size(pos2(r.left() + 22.0, r.center().y), Vec2::splat(28.0));
                         widgets::paint_cover(ui, thumb_r, &super::transfer::spotify_thumbs(&st.art), 6.0, 1.0);
-                        widgets::text_at(ui, pos2(r.left() + 44.0, r.center().y - 9.0), &label, theme::semibold(13.5), theme::text(), r.width() - 82.0);
-                        let play_center = pos2(r.right() - 22.0, r.center().y);
                         if h > 0.0 {
-                            let acc = app.accent_color();
-                            ui.painter().circle_filled(play_center, 13.0, acc);
-                            let fg = if (acc.r() as u32 + acc.g() as u32 + acc.b() as u32) > 480 {
-                                Color32::from_rgb(12, 12, 12)
-                            } else {
-                                theme::text()
-                            };
-                            icon_at(ui, play_center, icon::PLAY, 11.0, fg);
+                            ui.painter().rect_filled(thumb_r, 6.0, Color32::from_black_alpha((180.0 * h) as u8));
+                            icon_at(ui, thumb_r.center(), icon::PLAY, 12.0, Color32::WHITE);
                         }
+                        widgets::text_at(ui, pos2(r.left() + 44.0, r.center().y - 9.0), &label, theme::semibold(13.5), theme::text(), r.width() - 56.0);
                         if resp.is_pointer_button_down_on() || resp.clicked() {
                             app.suggestions = Default::default();
                             app.search_focused = false;
