@@ -1842,7 +1842,13 @@ impl eframe::App for App {
             screen.left()
         };
         if !self.fullscreen && !covered {
-            let right_fill = theme::panel(app_style.sidebar_alpha.clamp(0.0, 1.0).max(0.35));
+            let right_fill = match app_style.sidebar {
+                crate::preset::SidebarStyle::Solid => look.solid(),
+                crate::preset::SidebarStyle::Transparent => Color32::TRANSPARENT,
+                crate::preset::SidebarStyle::Glass | crate::preset::SidebarStyle::Floating => {
+                    theme::panel(app_style.sidebar_alpha.clamp(0.0, 1.0).max(0.35))
+                }
+            };
             let drawer_top = (titlebar::top_margin(14, 42.0) + 50).min(127);
             let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
             if q > 0.01 {
