@@ -1034,6 +1034,27 @@ impl App {
 
     /// Reload the current page's data in place: no page transition, the page stays as
     /// it is until the new data arrives.
+    pub(crate) fn spotify_playlist_art(&self, title: &str) -> Option<crate::model::Thumb> {
+        let trimmed = title.trim();
+        let needle = trimmed
+            .strip_suffix(" from Spotify")
+            .or_else(|| trimmed.strip_suffix(" from spotify"))
+            .unwrap_or(trimmed)
+            .trim();
+        if needle.is_empty() {
+            return None;
+        }
+        let guard = self.transfer.account.lock().ok()?;
+        let crate::transfer::Account::SignedIn { library, .. } = &*guard else {
+            return None;
+        };
+        let url = library
+            .iter()
+            .find(|e| e.name.trim().eq_ignore_ascii_case(needle))
+            .and_then(|e| e.art.as_ref())?;
+        Some(crate::model::Thumb { url: url.clone(), width: 544, height: 544 })
+    }
+
     fn refresh(&mut self) {
         let changed = self.page_changed;
         self.page_loaded();

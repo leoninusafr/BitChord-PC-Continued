@@ -468,7 +468,11 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 }
 
                 let img = Rect::from_center_size(pos2(rect.left() + ICON_X, rect.center().y), Vec2::splat(36.0));
-                paint_cover(ui, img, &c.thumbs, theme::thumb_radius(), 1.0);
+                if let Some(sp_thumb) = app.spotify_playlist_art(&c.title) {
+                    paint_cover(ui, img, &[sp_thumb], theme::thumb_radius(), 1.0);
+                } else {
+                    paint_cover(ui, img, &c.thumbs, theme::thumb_radius(), 1.0);
+                }
 
                 // Spotify-style direct play on cover hover (only when expanded!)
                 let cover_resp = ui.interact(img, resp.id.with("c_play"), Sense::click())

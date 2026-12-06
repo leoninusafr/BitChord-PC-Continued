@@ -1110,6 +1110,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     app.apple_cover(&release, &artist, None);
     let px = (232.0 * ui.ctx().pixels_per_point()).round().max(256.0) as u32;
     let sprite = app.apple_sprite(ui.ctx(), &release, &artist, px);
+    let sp_thumb = app.lists.get(id).and_then(|o| (!o.c.is_album).then(|| app.spotify_playlist_art(&o.c.title)).flatten());
     let Some(o) = app.lists.get(id) else { return };
     let (c, more) = (&o.c, app.receiving(id));
     let acts = &mut app.actions;
@@ -1127,6 +1128,8 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
         let is_liked = id == "LM" || id == super::lists::LIKED_MUSIC || c.title.eq_ignore_ascii_case("Liked Songs") || c.title.eq_ignore_ascii_case("Liked Music") || c.title.eq_ignore_ascii_case("Lieblingssongs");
         if is_liked {
             widgets::paint_liked_cover(ui, img, theme::card_radius() + 2.0);
+        } else if let Some(sp_thumb) = &sp_thumb {
+            paint_cover(ui, img, std::slice::from_ref(sp_thumb), theme::card_radius() + 2.0, 1.0);
         } else {
             paint_cover(ui, img, &c.thumbs, theme::card_radius() + 2.0, 1.0);
         }
@@ -2989,6 +2992,31 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
                 theme::set_font_choice(&name);
                 app.chrome_applied = None;
             }
+        });
+        divider(ui);
+        setting_row(ui, "App icon", Some("Icon shown in the taskbar, tray, Start menu, and desktop shortcuts."), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                for v in crate::appicon::ALL {
+                    let selected = app.app_icon == v.id;
+                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
+                    let resp = named(resp, v.name).on_hover_text(v.name).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if selected {
+                        ui.painter().rect_filled(r.expand(2.0), 8.0, theme::with_alpha(app.accent_color(), 0.25));
+                        ui.painter().rect_stroke(r.expand(2.0), 8.0, egui::Stroke::new(1.5, app.accent_color()), egui::StrokeKind::Inside);
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(r.expand(2.0), 8.0, theme::glass(0.10));
+                    }
+                    paint_app_icon(ui, v, r.shrink(2.0));
+                    if resp.clicked() && !selected {
+                        app.app_icon = v.id;
+                        crate::appicon::save(v.id, app.backend.data_dir());
+                        crate::appicon::set_window_icon(v);
+                        crate::appicon::sync_shortcuts(v.id, app.backend.data_dir());
+                        app.tray = None;
+                    }
+                }
+            });
         });
         divider(ui);
         let hidden = app.hidden_playlists.len();
