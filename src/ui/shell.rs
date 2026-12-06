@@ -373,6 +373,34 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0 * (1.0 - t)), Sense::hover());
         if a > 0.0 {
             ui.painter().text(head.left_top() + vec2(8.0, 0.0), Align2::LEFT_TOP, "PLAYLISTS", theme::semibold(11.0), theme::with_alpha(theme::text_faint(), a));
+            if app.logged_in {
+                let near_area = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| {
+                    let zone = Rect::from_min_max(
+                        head.min - vec2(12.0, 24.0),
+                        pos2(head.right() + 12.0, ui.ctx().content_rect().bottom()),
+                    );
+                    zone.contains(p)
+                });
+                let plus_rect = Rect::from_center_size(pos2(head.right() - 12.0, head.center().y - 2.0), vec2(20.0, 20.0));
+                let resp = named(ui.interact(plus_rect, ui.scope_id().with("sidebar-new-pl"), Sense::click()), "New playlist")
+                    .on_hover_text("New playlist")
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                let vis = theme::anim_bool(ui.ctx(), "sidebar-new-pl-vis", near_area || resp.hovered(), 0.14);
+                if vis > 0.02 {
+                    let alpha = a * vis;
+                    let c = plus_rect.center();
+                    if resp.hovered() {
+                        ui.painter().circle_filled(c, 9.0, theme::glass(0.09 * alpha));
+                    }
+                    let col = theme::with_alpha(if resp.hovered() { theme::text() } else { theme::text_dim() }, alpha);
+                    let stroke = egui::Stroke::new(1.5, col);
+                    ui.painter().line_segment([pos2(c.x - 4.5, c.y), pos2(c.x + 4.5, c.y)], stroke);
+                    ui.painter().line_segment([pos2(c.x, c.y - 4.5), pos2(c.x, c.y + 4.5)], stroke);
+                }
+                if resp.clicked() {
+                    app.actions.push(Action::NewPlaylist(Vec::new()));
+                }
+            }
         }
         let bars = if t > 0.0 { egui::scroll_area::ScrollBarVisibility::AlwaysHidden } else { egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded };
         let bar_pad = if app.fullscreen { 0.0 } else { app.bar_height() };
@@ -1664,37 +1692,20 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
         app.next();
     }
 
-    // Repeat Button (enlarged 22px glyph with crisp vector "1" badge)
-    let (is_repeat_one, on, tip) = match app.queue.repeat {
-        Repeat::Off => (false, false, "Enable repeat (All)"),
-        Repeat::All => (false, true, "Repeat current song (Repeat 1)"),
-        Repeat::One => (true, true, "Disable repeat"),
-    };
+    // Repeat Button (simple On/Off toggle)
+    let on = app.queue.repeat != Repeat::Off;
+    let tip = if on { "Disable repeat" } else { "Enable repeat" };
     let r = tbtn(ui, mid + 84.0, ty, 30.0, "repeat", tip);
     let is_press = r.is_pointer_button_down_on();
     let scale = if is_press { 0.92 } else if r.hovered() { 1.05 } else { 1.0 };
     let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.12);
     let fg = if on { accent } else { ink(h) };
     glyphs::draw(ui, r.rect.center(), 22.0 * scale, glyphs::REPEAT, fg);
-    if is_repeat_one {
-        // Draw crisp vector "1" badge in the center of the repeat loop
-        ui.painter().text(
-            r.rect.center() + vec2(0.5, 0.0),
-            Align2::CENTER_CENTER,
-            "1",
-            theme::bold(9.5 * scale),
-            fg,
-        );
-    }
     if on {
         ui.painter().circle_filled(pos2(r.rect.center().x, r.rect.bottom() + 1.0), 1.8, accent);
     }
     if r.clicked() {
-        app.queue.repeat = match app.queue.repeat {
-            Repeat::Off => Repeat::All,
-            Repeat::All => Repeat::One,
-            Repeat::One => Repeat::Off,
-        };
+        app.queue.repeat = if on { Repeat::Off } else { Repeat::All };
     }
 
     // Seek / Scrubber Bar

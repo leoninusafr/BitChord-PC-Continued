@@ -1485,11 +1485,7 @@ impl App {
                     self.toggle_shuffle();
                 }
                 crate::remote::RemoteCommand::Repeat => {
-                    self.queue.repeat = match self.queue.repeat {
-                        Repeat::Off => Repeat::All,
-                        Repeat::All => Repeat::One,
-                        Repeat::One => Repeat::Off,
-                    };
+                    self.queue.repeat = if self.queue.repeat == Repeat::Off { Repeat::All } else { Repeat::Off };
                 }
             }
         }

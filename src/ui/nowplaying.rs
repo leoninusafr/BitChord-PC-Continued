@@ -109,7 +109,7 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
     let lift = 20.0 - f32::from(super::titlebar::top_margin(20, 44.0));
     let header = Rect::from_min_size(area.min - vec2(0.0, if app.fullscreen { 0.0 } else { lift }), vec2(area.width(), 44.0));
 
-    // Track recent mouse movement so the top-left close arrow only shows when active or nearby.
+    // Track recent mouse movement so close arrows only show when active or nearby.
     let (moved, hover_pos) = ui.input(|i| (i.pointer.delta().length_sq() > 0.5, i.pointer.hover_pos()));
     let move_id = egui::Id::unique("np-mouse-move");
     let last_move = if moved {
@@ -122,12 +122,16 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
     if active_mouse {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
     }
-    let tl_vis = theme::anim_bool(ui.ctx(), "np-top-close-vis", active_mouse, 0.22);
 
     // Bottom-left empty area: clicking closes/minimizes Now Playing & fullscreen; hovering while moving mouse reveals a close button.
+    // Mutually exclusive with the top-left close button: never show both at the same time.
     let bl_zone = Rect::from_min_max(pos2(area.left(), area.bottom() - 78.0), pos2(area.left() + (area.width() * 0.40).min(400.0), area.bottom()));
     let near_bl = hover_pos.is_some_and(|p| bl_zone.contains(p));
-    let bl_vis = theme::anim_bool(ui.ctx(), "np-bl-close-vis", active_mouse && near_bl, 0.20);
+    let tl_prev_id = egui::Id::unique("np-top-close-prev");
+    let tl_prev = ui.ctx().data(|d| d.get_temp::<f32>(tl_prev_id).unwrap_or(0.0));
+    let bl_vis = theme::anim_bool(ui.ctx(), "np-bl-close-vis", active_mouse && near_bl && tl_prev <= 0.02, 0.20);
+    let tl_vis = theme::anim_bool(ui.ctx(), "np-top-close-vis", active_mouse && !near_bl && bl_vis <= 0.02, 0.22);
+    ui.ctx().data_mut(|d| d.insert_temp(tl_prev_id, tl_vis));
     let bl_bg = ui.interact(bl_zone, ui.scope_id().with("np-bl-close-bg"), Sense::click());
     if bl_bg.clicked() {
         app.np_open = false;
@@ -569,30 +573,14 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
     if r.clicked() && enabled {
         app.next();
     }
-    let (is_repeat_one, on, tip) = match app.queue.repeat {
-        Repeat::Off => (false, false, "Enable repeat (All)"),
-        Repeat::All => (false, true, "Repeat current song (Repeat 1)"),
-        Repeat::One => (true, true, "Disable repeat"),
-    };
+    let on = app.queue.repeat != Repeat::Off;
+    let tip = if on { "Disable repeat" } else { "Enable repeat" };
     let (r, h, p) = btn(ui, 4, "repeat", tip, true);
     let scale = 1.0 - 0.1 * p;
     let fg = if on { app.accent_color() } else { ink(h, 0.55, 1.0) };
     super::glyphs::draw(ui, r.rect.center(), icons[4] * scale, super::glyphs::REPEAT, fg);
-    if is_repeat_one {
-        ui.painter().text(
-            r.rect.center() + vec2(0.5, 0.0),
-            egui::Align2::CENTER_CENTER,
-            "1",
-            theme::bold(10.0 * scale),
-            fg,
-        );
-    }
     if r.clicked() {
-        app.queue.repeat = match app.queue.repeat {
-            Repeat::Off => Repeat::All,
-            Repeat::All => Repeat::One,
-            Repeat::One => Repeat::Off,
-        };
+        app.queue.repeat = if on { Repeat::Off } else { Repeat::All };
     }
 
     if no_lyrics && app.np_tab == NpTab::Lyrics {
