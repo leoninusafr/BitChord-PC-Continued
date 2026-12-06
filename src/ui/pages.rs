@@ -2338,7 +2338,12 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
         "Standalone"
     };
     section_label(ui, "Updates", Some(&format!("v{current} • {mode}")));
-    settings_card(ui, |ui| {
+    let dl_pct = match &state {
+        State::Downloading { percent, .. } => Some(*percent),
+        _ => None,
+    };
+    let bg_idx = ui.painter().add(egui::Shape::Noop);
+    let card_res = ui.scope(|ui| settings_card(ui, |ui| {
         let title = match &state {
             State::Ready { version, .. } => format!("Update ready: BitChord v{version}"),
             State::Downloading { version, percent } => format!("Downloading BitChord v{version} ({percent}%)"),
@@ -2412,7 +2417,15 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
             });
         }
         ui.add_space(10.0);
-    });
+    }));
+    if let Some(pct) = dl_pct {
+        let frac = (pct as f32 / 100.0).clamp(0.0, 1.0);
+        if frac > 0.0 {
+            let r = card_res.response.rect;
+            let fill_r = Rect::from_min_size(r.min, vec2(r.width() * frac, r.height()));
+            ui.painter().set(bg_idx, egui::Shape::rect_filled(fill_r, theme::panel_radius(), theme::glass(0.10)));
+        }
+    }
     if do_check && let Some(u) = updater {
         u.force_check();
     }

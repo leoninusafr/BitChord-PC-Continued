@@ -227,6 +227,17 @@ fn paint_sidebar_corner_morph(painter: &egui::Painter, rect: Rect, top_cy: f32, 
 /// One layout for both states, so collapsing animates: the panel narrows while icons
 /// and covers keep their column (24 pt from the left) and the labels fade and clip.
 pub fn sidebar(app: &mut App, ui: &mut Ui) {
+    if matches!(app.look().app.sidebar, crate::preset::SidebarStyle::Glass | crate::preset::SidebarStyle::Solid) {
+        let screen = ui.ctx().content_rect();
+        let panel_rect = Rect::from_min_max(screen.min, pos2(ui.max_rect().right() + 14.0, ui.max_rect().bottom() + 4.0));
+        let top_cy = screen.top() + super::titlebar::top_margin(14, 42.0) as f32 + 18.0;
+        let top_col = if theme::light() {
+            Color32::from_rgba_unmultiplied(245, 246, 250, 225)
+        } else {
+            Color32::from_rgba_unmultiplied(15, 17, 23, 220)
+        };
+        paint_sidebar_corner_morph(ui.painter(), panel_rect, top_cy, top_col);
+    }
     const ICON_X: f32 = 24.0;
     let t = sidebar_collapse(app, ui.ctx());
     let collapsed = app.sidebar_collapsed;
@@ -331,16 +342,12 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     let mut reorder: Option<(String, String)> = None;
     let mut hide: Option<String> = None;
     let transferring = super::transfer::sidebar_visible(app, ui.input(|i| i.time));
-    let downloading = app.updater.as_ref().and_then(|u| match u.state() {
-        crate::update::State::Downloading { version, percent } => Some((version, percent)),
-        _ => None,
-    });
     let ready = app.updater.as_ref().and_then(|u| match u.state() {
         crate::update::State::Ready { version, .. } => Some(version),
         _ => None,
     });
-    // Room under the list: transfer or updater card if active
-    let bottom_h = if transferring { 88.0 } else if ready.is_some() || downloading.is_some() { 60.0 } else { 0.0 };
+    // Room under the list: transfer or ready-to-restart card if active
+    let bottom_h = if transferring { 88.0 } else if ready.is_some() { 60.0 } else { 0.0 };
     let list_h = (ui.available_height() - bottom_h).max(0.0);
     ui.allocate_ui(vec2(ui.available_width(), list_h), |ui| {
         if !app.logged_in {
@@ -683,23 +690,6 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 ui.painter().text(pos2(rect.left() + 46.0, rect.top() + 35.0), Align2::LEFT_CENTER, format!("BitChord {v}"), theme::regular(12.0), theme::with_alpha(theme::text(), 0.75 * a));
             }
             restart = resp.clicked();
-        } else if let Some((v, pct)) = &downloading {
-            ui.add_space(6.0);
-            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::hover());
-            if collapsed {
-                resp.on_hover_text(format!("Downloading BitChord {v} ({pct}%)"));
-            }
-            ui.painter().rect_filled(rect, 12.0, theme::glass(0.08));
-            let frac = (*pct as f32 / 100.0).clamp(0.0, 1.0);
-            if frac > 0.0 {
-                let fill = Rect::from_min_size(rect.min, vec2(rect.width() * frac, rect.height()));
-                ui.painter().rect_filled(fill, 12.0, theme::with_alpha(look.accent, 0.20));
-            }
-            glyphs::draw(ui, pos2(rect.left() + ICON_X, rect.center().y), LUCIDE, glyphs::SPARKLES, theme::text_dim());
-            if a > 0.0 {
-                ui.painter().text(pos2(rect.left() + 46.0, rect.top() + 17.0), Align2::LEFT_CENTER, format!("Updating… {pct}%"), theme::semibold(13.5), theme::with_alpha(theme::text(), a));
-                ui.painter().text(pos2(rect.left() + 46.0, rect.top() + 35.0), Align2::LEFT_CENTER, format!("BitChord {v}"), theme::regular(12.0), theme::with_alpha(theme::text(), 0.75 * a));
-            }
         }
     });
     if restart {
@@ -741,16 +731,35 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
         pos2(panel.left() - 28.0, screen.top()),
         pos2(panel.right() + 28.0, bar_bottom),
     );
+    let blend_w = (hit_rect.width() * 0.55).clamp(160.0, 328.0);
+    let backdrop_rect = hit_rect;
     let look = app.look();
     let sb = match look.app.sidebar {
-        crate::preset::SidebarStyle::Glass | crate::preset::SidebarStyle::Floating => {
-            theme::panel(look.app.sidebar_alpha.clamp(0.0, 1.0).max(0.35))
-        }
+        crate::preset::SidebarStyle::Glass => theme::panel(look.app.sidebar_alpha.clamp(0.0, 1.0).max(0.35)),
         crate::preset::SidebarStyle::Solid => look.solid(),
-        crate::preset::SidebarStyle::Transparent => Color32::TRANSPARENT,
+        crate::preset::SidebarStyle::Transparent | crate::preset::SidebarStyle::Floating => Color32::TRANSPARENT,
     };
     let dark = !theme::light();
-    ui.painter().rect_filled(hit_rect, 0.0, sb);
+    if let Some(glass) = &app.glass {
+        let mut style = if app.liquid_glass { crate::glass::GlassStyle::bar(dark) } else { crate::glass::GlassStyle::frosted(dark, 0.0) };
+        style.left_fade = blend_w;
+        style.left_color = [
+            sb.r() as f32 / 255.0,
+            sb.g() as f32 / 255.0,
+            sb.b() as f32 / 255.0,
+            sb.a() as f32 / 255.0,
+        ];
+        glass.paint(ui.painter(), backdrop_rect, style, dark);
+    } else {
+        let blend_rect = Rect::from_min_max(hit_rect.min, pos2((hit_rect.left() + blend_w).min(hit_rect.right()), bar_bottom));
+        let rest_rect = Rect::from_min_max(pos2(blend_rect.right(), hit_rect.top()), hit_rect.max);
+        let mid_col = theme::lerp_color(sb, theme::panel(0.86), 0.493);
+        hgradient(ui.painter(), blend_rect, mid_col, theme::panel(0.86));
+        if rest_rect.width() > 0.0 {
+            ui.painter().rect_filled(rest_rect, 0.0, theme::panel(0.86));
+        }
+        ui.painter().rect_filled(hit_rect, 0.0, theme::glass(0.06));
+    }
     let feather = Rect::from_min_max(pos2(hit_rect.left(), hit_rect.bottom()), pos2(hit_rect.right(), hit_rect.bottom() + 14.0));
     vgradient(ui.painter(), feather, theme::shade(0.24), Color32::TRANSPARENT);
     // Block pointer pass-through to scrolled content behind the header, while allowing window dragging.
@@ -1438,18 +1447,18 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     // Block pointer pass-through to scrolled content behind the overlaid player bar.
     ui.interact(full, ui.scope_id().with("bar-backdrop"), Sense::click_and_drag());
 
-    // Flush bottom bar matching left sidebar's darkened translucent fill with accent bleed-through
+    // Flush bottom Frosted Glass bar: rounded only at top-left & top-right, sharp/flush at bottom edges
     let bar_corners = egui::CornerRadius { nw: 12, ne: 12, sw: 0, se: 0 };
-    let look = app.look();
-    let sb = match look.app.sidebar {
-        crate::preset::SidebarStyle::Glass | crate::preset::SidebarStyle::Floating => {
-            theme::panel(look.app.sidebar_alpha.clamp(0.0, 1.0).max(0.35))
-        }
-        crate::preset::SidebarStyle::Solid => look.solid(),
-        crate::preset::SidebarStyle::Transparent => Color32::TRANSPARENT,
-    };
-    ui.painter().rect_filled(full, bar_corners, sb);
-    ui.painter().hline(full.left() + 12.0..=full.right() - 12.0, full.top(), egui::Stroke::new(1.0, theme::glass(0.08)));
+    let dark = !theme::light();
+    if let Some(glass) = &app.glass {
+        let style = if app.liquid_glass { crate::glass::GlassStyle::panel(dark, -12.0) } else { crate::glass::GlassStyle::frosted(dark, -12.0) };
+        glass.paint(ui.painter(), full, style, dark);
+        ui.painter().hline(full.left() + 12.0..=full.right() - 12.0, full.top(), egui::Stroke::new(1.0, theme::glass(0.08)));
+    } else {
+        ui.painter().rect_filled(full, bar_corners, theme::panel(0.84));
+        ui.painter().rect_filled(full, bar_corners, theme::glass(0.06));
+        ui.painter().hline(full.left() + 12.0..=full.right() - 12.0, full.top(), egui::Stroke::new(1.0, theme::glass(0.08)));
+    }
 
     let status = app.audio.status.clone();
     let hold = app.mix_hold().map(|h| (h.total, h.mix, app.mix_hold_pos(h)));
