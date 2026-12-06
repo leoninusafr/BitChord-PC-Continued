@@ -67,13 +67,19 @@ impl App {
     /// Play a kept album or playlist from the start; one still coming in fills the queue
     /// as the rest arrives.
     pub(super) fn play_opened(&mut self, id: String, shuffled: bool) {
-        let Some(o) = self.opened(&id).filter(|o| !o.c.tracks.is_empty()) else { return };
-        let mut tracks = o.c.tracks.clone();
-        if shuffled {
+        let (mut tracks, load, is_album) = {
+            let Some(o) = self.opened(&id).filter(|o| !o.c.tracks.is_empty()) else { return };
+            (o.c.tracks.clone(), o.load, o.c.is_album)
+        };
+        if shuffled && !self.queue.shuffle {
+            self.queue.shuffle = true;
+        }
+        let use_shuffle = shuffled || self.queue.shuffle;
+        if use_shuffle {
             shuffle(&mut tracks);
         }
-        let fill = self.receiving(&id).then(|| QueueFill { id: id.clone(), load: o.load, shuffled, ran_out: false });
-        self.queue_source = Some(if o.c.is_album { Target::Album(id) } else { Target::Playlist(id) });
+        let fill = self.receiving(&id).then(|| QueueFill { id: id.clone(), load, shuffled: use_shuffle, ran_out: false });
+        self.queue_source = Some(if is_album { Target::Album(id) } else { Target::Playlist(id) });
         self.play_list_filling(tracks, 0, fill);
     }
 

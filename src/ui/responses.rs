@@ -390,7 +390,10 @@ impl App {
                 if let Some((p, shuffled)) = &self.play_pending
                     && *p == target
                 {
-                    if *shuffled {
+                    if *shuffled && !self.queue.shuffle {
+                        self.queue.shuffle = true;
+                    }
+                    if *shuffled || self.queue.shuffle {
                         shuffle(&mut tracks);
                     }
                     self.queue_source = Some(target);

@@ -104,6 +104,7 @@ pub enum RightTab {
 pub enum Action {
     Play(Vec<Track>, usize),
     PlayCollection(Target, bool),
+    ToggleShuffle,
     /// Click on a card: songs start a radio, everything else opens its page.
     Open(Target),
     PlayNext(Track),

@@ -1115,6 +1115,8 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     let px = (232.0 * ui.ctx().pixels_per_point()).round().max(256.0) as u32;
     let sprite = app.apple_sprite(ui.ctx(), &release, &artist, px);
     let sp_thumb = app.lists.get(id).and_then(|o| (!o.c.is_album).then(|| app.spotify_playlist_art(&o.c.title)).flatten());
+    let shuf_on = app.shuffle_mode();
+    let same_source = app.queue_source.as_ref().is_some_and(|s| matches!(s, Target::Album(aid) | Target::Playlist(aid) if aid == id));
     let Some(o) = app.lists.get(id) else { return };
     let (c, more) = (&o.c, app.receiving(id));
     let acts = &mut app.actions;
@@ -1192,10 +1194,12 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
                 play_pill(ui, acts, &target, tracks);
-                if circle_action(ui, CircleGlyph::Char(icon::SHUFFLE), "Shuffle", false).clicked() && !tracks.is_empty() {
-                    let mut t = tracks.clone();
-                    super::shuffle(&mut t);
-                    acts.push(Action::Play(t, 0));
+                if circle_action(ui, CircleGlyph::Char(icon::SHUFFLE), "Shuffle", shuf_on).clicked() {
+                    if !shuf_on && !same_source && !tracks.is_empty() {
+                        acts.push(Action::PlayCollection(target.clone(), true));
+                    } else {
+                        acts.push(Action::ToggleShuffle);
+                    }
                 }
                 if circle_action(ui, CircleGlyph::Char(icon::SEARCH), "Search in this list", filter_on).clicked() {
                     toggle_search = true;
@@ -1458,6 +1462,8 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     // asked for, because it signs the About section below instead of the hero.
     let signature = app.signature_texture(ui.ctx(), &name);
     let is_blocked = app.blocked_artists.contains_key(id);
+    let shuf_on = app.shuffle_mode();
+    let same_art_src = app.queue_source.as_ref().is_some_and(|s| matches!(s, Target::Artist(aid) if aid == id));
     let Some(a) = &app.artist else { return };
     let acts = &mut app.actions;
     let top = &a.top;
@@ -1508,10 +1514,13 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         play_pill(ui, acts, &Target::Artist(id.to_owned()), top);
-        if pill(ui, "Shuffle", Some(icon::SHUFFLE), false).clicked() && !top.is_empty() {
-            let mut t = top.clone();
-            super::shuffle(&mut t);
-            acts.push(Action::Play(t, 0));
+        let art_target = Target::Artist(id.to_owned());
+        if pill(ui, "Shuffle", Some(icon::SHUFFLE), shuf_on).clicked() {
+            if !shuf_on && !same_art_src && !top.is_empty() {
+                acts.push(Action::PlayCollection(art_target, true));
+            } else {
+                acts.push(Action::ToggleShuffle);
+            }
         }
         if let Some(first) = top.first()
             && pill(ui, "Radio", Some(icon::RADIO), false).clicked() {
