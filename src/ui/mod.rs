@@ -1086,7 +1086,7 @@ impl App {
             self.lists.move_to_front(&id);
         }
         let req = match &self.page.clone() {
-            Page::Home if !self.home_loading => {
+            Page::Home if !self.home_loading && self.home.as_ref().is_none_or(|h| h.shelves.is_empty()) => {
                 self.home_loading = true;
                 self.home_retries = 0;
                 self.home_retry_at = None;
