@@ -853,9 +853,8 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
     ui.painter().circle_filled(home_r.center(), BTN_RADIUS, theme::glass(if is_home { 0.16 } else { 0.06 + 0.08 * hh }));
     glyphs::draw(ui, home_r.center(), 18.0, glyphs::HOME, if is_home { Color32::WHITE } else { theme::lerp_color(theme::text_dim(), theme::text(), hh) });
     if home_resp.clicked() {
-        if is_home {
-            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("page-scroll-top-req"), true));
-        } else {
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("home-scroll-top-req"), true));
+        if !is_home {
             app.actions.push(Action::Go(Page::Home));
         }
     }
