@@ -2457,6 +2457,7 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
     }
     if do_check && let Some(u) = updater {
         u.force_check();
+        ui.ctx().request_repaint();
     }
     if let Some((version, ready)) = open_notes {
         app.notes_dialog = Some(super::notes::NotesDialog { version, ready });

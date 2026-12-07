@@ -924,7 +924,9 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
         }
     } else {
         ui.painter().rect_filled(s_rect, 17.0, theme::glass(0.07 + 0.06 * sf));
-        ui.painter().rect_stroke(s_rect, 17.0, egui::Stroke::new(1.0, theme::glass(0.10 + 0.18 * sf)), egui::StrokeKind::Inside);
+        if sf > 0.01 {
+            ui.painter().rect_stroke(s_rect, 17.0, egui::Stroke::new(1.0, theme::glass(0.22 * sf)), egui::StrokeKind::Inside);
+        }
     }
     glyphs::draw(ui, pos2(s_rect.left() + 16.0, cy), 15.0, glyphs::SEARCH, if sf > 0.0 { theme::text() } else { theme::text_dim() });
 

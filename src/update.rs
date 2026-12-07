@@ -308,7 +308,7 @@ impl Updater {
         {
             (first, Some(list))
         } else {
-            let r = http.get(LATEST).header("Cache-Control", "no-cache").header("Pragma", "no-cache").send().await?.error_for_status()?.json().await?;
+            let r = http.get(format!("{LATEST}?t={ts}")).header("Cache-Control", "no-cache").header("Pragma", "no-cache").send().await?.error_for_status()?.json().await?;
             (r, None)
         };
         let tag = release["tag_name"].as_str().unwrap_or_default();

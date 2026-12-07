@@ -222,24 +222,29 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
         });
         hline(ui);
         let max_h = (ctx.content_rect().height() - 330.0).clamp(160.0, 460.0);
-        ui.scope(|ui| {
+        let body_h = if body.is_some() { max_h } else { 96.0 };
+        ui.allocate_ui(vec2(w, body_h), |ui| {
             ui.spacing_mut().scroll.floating = false;
-            egui::ScrollArea::vertical().id_salt("release-notes-scroll").max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
-                egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 18, bottom: 18 }).show(ui, |ui| {
-                    match &body {
-                        Some(md) => show(ui, &parse(md), 14.0),
-                        None => {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                ui.add_space(8.0);
-                                ui.label(egui::RichText::new("Loading release notes…").color(theme::text_dim()));
-                            });
+            egui::ScrollArea::vertical()
+                .id_salt("release-notes-scroll")
+                .max_height(body_h)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 18, bottom: 18 }).show(ui, |ui| {
+                        match &body {
+                            Some(md) => show(ui, &parse(md), 14.0),
+                            None => {
+                                ui.horizontal(|ui| {
+                                    ui.spinner();
+                                    ui.add_space(8.0);
+                                    ui.label(egui::RichText::new("Loading release notes…").color(theme::text_dim()));
+                                });
+                            }
                         }
-                    }
-                    ui.add_space(8.0);
-                    github_link(ui);
+                        ui.add_space(8.0);
+                        github_link(ui);
+                    });
                 });
-            });
         });
         hline(ui);
         egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 16, bottom: 16 }).show(ui, |ui| {
