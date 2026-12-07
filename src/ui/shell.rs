@@ -249,7 +249,6 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     // Logo with Spotify-style hover collapse/expand icon & click to toggle sidebar
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        ui.add_space(6.0 * (1.0 - t));
         let btn_w = 48.0;
         let (r, resp) = ui.allocate_exact_size(vec2(btn_w, 32.0), Sense::click());
         let tip = if collapsed { "Expand sidebar" } else { "Collapse sidebar" };
@@ -260,7 +259,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             ui.painter().rect_filled(r, 8.0, theme::glass(0.10 * lh));
         }
         let logo_alpha = 0.90 + 0.10 * (1.0 - t);
-        let mark_cx = (r.left() + 16.0) + (r.center().x - (r.left() + 16.0)) * t;
+        let mark_cx = (r.left() + ICON_X) + (r.center().x - (r.left() + ICON_X)) * t;
         let mark_r = Rect::from_center_size(pos2(mark_cx, r.center().y), vec2(26.0, 18.0));
         mark(ui, mark_r, theme::with_alpha(theme::text(), logo_alpha));
         if lh > 0.02 {
@@ -288,7 +287,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         let s = theme::anim_bool(ui.ctx(), resp.id.with("s"), selected, 0.2);
         let icon_cx = (rect.left() + ICON_X) + (rect.center().x - (rect.left() + ICON_X)) * t;
         let box_w = rect.width() + (rect.height() - rect.width()) * t;
-        let bg_rect = Rect::from_center_size(pos2(icon_cx, rect.center().y), vec2(box_w, rect.height()));
+        let bg_rect = Rect::from_center_size(rect.center(), vec2(box_w, rect.height()));
         let icon_fg = nav_bg(ui, look, bg_rect, h, s);
         let icon_col = if is_active { app_accent } else if selected { Color32::WHITE } else { icon_fg };
         glyphs::draw(ui, pos2(icon_cx, rect.center().y), size, glyph, icon_col);
@@ -458,6 +457,30 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             let dragging: Option<String> = ui.data(|d| d.get_temp(drag_key));
             let down = ui.input(|i| i.pointer.any_down());
             let pointer = ui.input(|i| i.pointer.interact_pos());
+            if t > 0.05 {
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0 * t), Sense::click());
+                if ui.is_rect_visible(rect) {
+                    let alpha = ((t - 0.1) / 0.9).clamp(0.0, 1.0);
+                    let resp = named(resp, "Create playlist")
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text("Create playlist");
+                    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
+                    let box_r = Rect::from_center_size(rect.center(), vec2(48.0, 48.0 * t));
+                    if h > 0.01 {
+                        ui.painter().rect_filled(box_r, 8.0, theme::glass(0.05 * h * alpha));
+                    }
+                    ui.painter().circle_filled(rect.center(), 18.0, theme::glass((0.08 + 0.06 * h) * alpha));
+                    ui.painter().circle_stroke(rect.center(), 18.0, egui::Stroke::new(1.0, theme::glass(0.10 * alpha)));
+                    let col = theme::with_alpha(if resp.hovered() { theme::text() } else { theme::text_dim() }, alpha);
+                    let stroke = egui::Stroke::new(1.8, col);
+                    let c = rect.center();
+                    ui.painter().line_segment([pos2(c.x - 6.0, c.y), pos2(c.x + 6.0, c.y)], stroke);
+                    ui.painter().line_segment([pos2(c.x, c.y - 6.0), pos2(c.x, c.y + 6.0)], stroke);
+                    if resp.clicked() {
+                        app.actions.push(Action::NewPlaylist(Vec::new()));
+                    }
+                }
+            }
             for c in &visible {
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click_and_drag());
                 let id = match &c.target {
@@ -500,7 +523,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 } + lift;
                 let img_cx = (rect.left() + ICON_X) + (rect.center().x - (rect.left() + ICON_X)) * t;
                 let pl_box_w = rect.width() + (rect.height() - rect.width()) * t;
-                let pl_box = Rect::from_center_size(pos2(img_cx, rect.center().y), vec2(pl_box_w, rect.height()));
+                let pl_box = Rect::from_center_size(rect.center(), vec2(pl_box_w, rect.height()));
                 ui.painter().rect_filled(pl_box, 8.0, theme::glass(bg_alpha));
 
                 let drag_song_key = egui::Id::unique("song-drag-payload");
