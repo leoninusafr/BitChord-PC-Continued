@@ -505,22 +505,17 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     paint_cover(ui, img, &c.thumbs, theme::thumb_radius(), 1.0);
                 }
 
-                // Spotify-style direct play on cover hover, or 3 animated equalizer bars when actively playing
+                // Spotify-style direct play on cover hover, or 3 animated equalizer bars when actively playing (both expanded & collapsed)
                 let cover_resp = ui.interact(img, resp.id.with("c_play"), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
-                if !collapsed {
-                    if h > 0.01 {
-                        ui.painter().rect_filled(img, theme::thumb_radius(), Color32::from_black_alpha((0.40 * h * 255.0) as u8));
-                        widgets::play_pause_glyph(ui, img.center(), 8.0, Color32::WHITE, is_playing);
-                    } else if is_active {
-                        let scrim = if is_playing { 0.45 } else { 0.30 };
-                        ui.painter().rect_filled(img, theme::thumb_radius(), Color32::from_black_alpha((scrim * 255.0) as u8));
-                        let t_now = ui.ctx().input(|i| i.time);
-                        widgets::equalizer(ui, img.shrink(10.0), t_now, is_playing, Color32::WHITE);
-                    }
+                if h > 0.01 {
+                    ui.painter().rect_filled(img, theme::thumb_radius(), Color32::from_black_alpha((0.40 * h * 255.0) as u8));
+                    widgets::play_pause_glyph(ui, img.center(), 8.0, Color32::WHITE, is_playing);
                 } else if is_active {
-                    // In collapsed icon-rail mode: accent indicator ring around cover so user sees it's playing
-                    ui.painter().rect_stroke(img.expand(1.5), theme::thumb_radius() + 1.5, egui::Stroke::new(2.0, accent), egui::StrokeKind::Outside);
+                    let scrim = if is_playing { 0.45 } else { 0.30 };
+                    ui.painter().rect_filled(img, theme::thumb_radius(), Color32::from_black_alpha((scrim * 255.0) as u8));
+                    let t_now = ui.ctx().input(|i| i.time);
+                    widgets::equalizer(ui, img.shrink(10.0), t_now, is_playing, Color32::WHITE);
                 }
 
                 if a > 0.0 {
@@ -1577,6 +1572,19 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
                     app.search_pending = false;
                     app.actions.push(Action::Open(Target::Artist(id.clone())));
                 }
+                let artist_id = id.clone();
+                let artist_name = a.name.clone();
+                resp.context_menu(|ui| {
+                    ui.set_width(210.0);
+                    ui.add_space(3.0);
+                    if widgets::menu_action(ui, Some(icon::USER), &format!("Go to {artist_name}")) {
+                        app.actions.push(Action::Open(Target::Artist(artist_id.clone())));
+                    }
+                    if widgets::menu_action_block(ui, &format!("Block {artist_name}")) {
+                        app.actions.push(Action::BlockArtist(artist_id.clone(), artist_name.clone()));
+                    }
+                    ui.add_space(3.0);
+                });
             }
             ax = r.right();
             if ax > text_l + max_artist_w {

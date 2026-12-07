@@ -1515,6 +1515,22 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     if let Some(s) = a.subscribers {
         ui.painter().text(base - vec2(0.0, 18.0), Align2::LEFT_BOTTOM, format!("{} subscribers", compact(s)), theme::regular(14.0), theme::text_dim());
     }
+    let name_hit = Rect::from_min_max(pos2(base.x, hero.top()), pos2(hero.right(), base.y));
+    let hero_resp = ui.interact(name_hit, ui.scope_id().with(("artist-hero-menu", id)), Sense::click());
+    let aid = id.to_owned();
+    let aname = name.clone();
+    hero_resp.context_menu(|ui| {
+        ui.set_width(210.0);
+        ui.add_space(3.0);
+        if is_blocked {
+            if widgets::menu_action_block(ui, &format!("Unblock {aname}")) {
+                acts.push(Action::UnblockArtist(aid.clone()));
+            }
+        } else if widgets::menu_action_block(ui, &format!("Block {aname}")) {
+            acts.push(Action::BlockArtist(aid.clone(), aname.clone()));
+        }
+        ui.add_space(3.0);
+    });
     ui.add_space(18.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
@@ -1531,13 +1547,10 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
             && pill(ui, "Radio", Some(icon::RADIO), false).clicked() {
                 acts.push(Action::Radio(first.clone()));
             }
-        if is_blocked {
-            if pill(ui, "Unblock", None, false).clicked() {
+        if is_blocked
+            && pill(ui, "Unblock", None, false).clicked() {
                 acts.push(Action::UnblockArtist(id.to_owned()));
             }
-        } else if pill(ui, "Block", None, false).clicked() {
-            acts.push(Action::BlockArtist(id.to_owned(), name.clone()));
-        }
     });
     if !top.is_empty() {
         ui.add_space(26.0);

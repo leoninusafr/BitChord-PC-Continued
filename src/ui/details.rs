@@ -176,9 +176,27 @@ fn details_content(app: &mut App, ui: &mut Ui) {
                     let ah = theme::anim_bool(ui.ctx(), a_resp.id.with("ah"), a_resp.hovered(), 0.12);
                     let a_color = theme::lerp_color(theme::text_dim(), Color32::WHITE, ah);
                     ui.painter().galley(a_rect.left_top(), galley, a_color);
-                    if a_resp.clicked() && let Some(id) = &a.id {
-                        app.search_pending = false;
-                        app.actions.push(Action::Open(Target::Artist(id.clone())));
+                    if a_resp.hovered() {
+                        ui.painter().hline(a_rect.x_range(), a_rect.bottom() + 1.0, egui::Stroke::new(1.0, a_color));
+                    }
+                    if let Some(id) = &a.id {
+                        if a_resp.clicked() {
+                            app.search_pending = false;
+                            app.actions.push(Action::Open(Target::Artist(id.clone())));
+                        }
+                        let artist_id = id.clone();
+                        let artist_name = a.name.clone();
+                        a_resp.context_menu(|ui| {
+                            ui.set_width(210.0);
+                            ui.add_space(3.0);
+                            if super::widgets::menu_action(ui, Some(crate::theme::icon::USER), &format!("Go to {artist_name}")) {
+                                app.actions.push(Action::Open(Target::Artist(artist_id.clone())));
+                            }
+                            if super::widgets::menu_action_block(ui, &format!("Block {artist_name}")) {
+                                app.actions.push(Action::BlockArtist(artist_id.clone(), artist_name.clone()));
+                            }
+                            ui.add_space(3.0);
+                        });
                     }
                     if i + 1 < t.artists.len() {
                         let comma_g = super::widgets::galley(ui, ", ", font, theme::text_dim(), width);
