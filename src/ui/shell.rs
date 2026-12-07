@@ -1957,25 +1957,6 @@ fn volume_slider_apple(app: &mut App, ui: &mut Ui, slider: Rect, speaker: Rect, 
     let r_cap = (thick / 2.0).round() as u8;
     ui.painter().rect_filled(track_r, thick / 2.0, theme::glass(0.20));
 
-    // Subtle light-gray hover preview bar showing where a click will set volume
-    let hover_vol = if active {
-        pointer_pos.map(|p| ((p.x - track_r.left()) / track_r.width()).clamp(0.0, 1.0))
-    } else {
-        None
-    };
-    if let Some(hv) = hover_vol && hv > 0.0 {
-        let h_corners = if hv > 0.995 {
-            egui::CornerRadius::same(r_cap)
-        } else {
-            egui::CornerRadius { nw: r_cap, sw: r_cap, ne: 0, se: 0 }
-        };
-        ui.painter().rect_filled(
-            Rect::from_min_size(track_r.min, vec2(track_r.width() * hv, thick)),
-            h_corners,
-            Color32::from_white_alpha(68),
-        );
-    }
-
     // Filled portion: rounded outer left edge, flat-cut at current volume
     let fill_w = (track_r.width() * vol).clamp(0.0, track_r.width());
     if fill_w > 0.0 {

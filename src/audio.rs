@@ -951,11 +951,40 @@ fn run(
     // Dev hook: YTM_DEVICE_LOST=<secs> acts as if the output device disconnected that
     // long into the first song (the error callback firing for a device that's gone).
     let mut dev_lost = std::env::var("YTM_DEVICE_LOST").ok().and_then(|v| v.parse::<f32>().ok()).map(Duration::from_secs_f32);
+    #[derive(Clone, Copy)]
+    struct PlayPauseRamp {
+        pausing: bool,
+        started: Instant,
+        duration: Duration,
+        from: f32,
+    }
+    impl PlayPauseRamp {
+        fn progress(&self) -> f32 {
+            (self.started.elapsed().as_secs_f32() / self.duration.as_secs_f32()).clamp(0.0, 1.0)
+        }
+        fn factor(&self) -> f32 {
+            let t = self.progress();
+            let ease = 0.5 - 0.5 * (t * std::f32::consts::PI).cos();
+            if self.pausing {
+                self.from * (1.0 - ease)
+            } else {
+                self.from + (1.0 - self.from) * ease
+            }
+        }
+    }
+    let mut pp_ramp: Option<PlayPauseRamp> = None;
     loop {
-        // Poll while playing so the position stays fresh and the end is noticed; idle otherwise.
-        let timeout = if (current != 0 || !fading.is_empty()) && !player.is_paused() { Duration::from_millis(100) } else { Duration::from_secs(3600) };
+        // Poll fast during Play/Pause fades (~120 Hz), 100 ms while playing, idle otherwise.
+        let timeout = if pp_ramp.is_some() {
+            Duration::from_millis(8)
+        } else if (current != 0 || !fading.is_empty()) && !player.is_paused() {
+            Duration::from_millis(100)
+        } else {
+            Duration::from_secs(3600)
+        };
         match rx.recv_timeout(timeout) {
             Ok(AudioCmd::Start { generation, decoder, shared: s, at }) => {
+                pp_ramp = None;
                 if generation != status.wanted_gen.load(Ordering::Relaxed) {
                     log::debug!("audio: dropping stale generation {generation}");
                     continue;
@@ -1020,11 +1049,17 @@ fn run(
             }
             Ok(AudioCmd::Pause) => {
                 log::debug!("audio: pause at {:?}", offset + player.get_pos());
-                player.pause();
-                fading.iter().for_each(|f| f.player.pause());
                 status.playing.store(false, Ordering::Relaxed);
-                // So the UI (and the system media controls it syncs) see it even when idle.
                 wake();
+                if !player.is_paused() {
+                    let from = pp_ramp.map_or(1.0, |r| r.factor());
+                    pp_ramp = Some(PlayPauseRamp {
+                        pausing: true,
+                        started: Instant::now(),
+                        duration: Duration::from_millis(180),
+                        from,
+                    });
+                }
             }
             Ok(AudioCmd::Resume) => {
                 log::debug!("audio: resume (generation {current})");
@@ -1033,8 +1068,26 @@ fn run(
                     if output.sink.is_none() || output.default_changed() {
                         output.open(tx.clone(), &status);
                     }
-                    player.play();
-                    fading.iter().for_each(|f| f.player.play());
+                    let was_paused = player.is_paused();
+                    if was_paused {
+                        player.set_volume(0.0);
+                        for f in &fading {
+                            f.player.set_volume(0.0);
+                        }
+                        player.play();
+                        fading.iter().for_each(|f| f.player.play());
+                    }
+                    let from = if was_paused { 0.0 } else { pp_ramp.map_or(1.0, |r| r.factor()) };
+                    pp_ramp = if from < 0.999 {
+                        Some(PlayPauseRamp {
+                            pausing: false,
+                            started: Instant::now(),
+                            duration: Duration::from_millis(160),
+                            from,
+                        })
+                    } else {
+                        None
+                    };
                     status.playing.store(true, Ordering::Relaxed);
                     wake();
                 }
@@ -1158,7 +1211,8 @@ fn run(
                 }
             }
             Ok(AudioCmd::Volume(v)) => {
-                let v = slider_gain(&status, v);
+                let k = pp_ramp.map_or(1.0, |r| r.factor());
+                let v = slider_gain(&status, v) * k;
                 player.set_volume(v * norm_gain(&status, shared.as_deref()));
                 for f in &fading {
                     f.player.set_volume(v * norm_gain(&status, f.shared.as_deref()));
@@ -1166,6 +1220,27 @@ fn run(
             }
             Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
             Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return,
+        }
+
+        if let Some(r) = pp_ramp {
+            let base = slider_gain(&status, f32::from_bits(status.volume.load(Ordering::Relaxed)));
+            if r.progress() >= 1.0 {
+                if r.pausing {
+                    player.pause();
+                    fading.iter().for_each(|f| f.player.pause());
+                }
+                player.set_volume(base * norm_gain(&status, shared.as_deref()));
+                for f in &fading {
+                    f.player.set_volume(base * norm_gain(&status, f.shared.as_deref()));
+                }
+                pp_ramp = None;
+            } else {
+                let k = r.factor();
+                player.set_volume(base * k * norm_gain(&status, shared.as_deref()));
+                for f in &fading {
+                    f.player.set_volume(base * k * norm_gain(&status, f.shared.as_deref()));
+                }
+            }
         }
 
         if current != 0 && dev_lost.is_some_and(|at| offset + player.get_pos() >= at) {
