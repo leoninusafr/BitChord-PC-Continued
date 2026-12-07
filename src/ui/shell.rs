@@ -249,7 +249,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     // Logo with Spotify-style hover collapse/expand icon & click to toggle sidebar
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        ui.add_space(6.0);
+        ui.add_space(6.0 * (1.0 - t));
         let btn_w = 48.0;
         let (r, resp) = ui.allocate_exact_size(vec2(btn_w, 32.0), Sense::click());
         let tip = if collapsed { "Expand sidebar" } else { "Collapse sidebar" };
@@ -260,7 +260,8 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             ui.painter().rect_filled(r, 8.0, theme::glass(0.10 * lh));
         }
         let logo_alpha = 0.90 + 0.10 * (1.0 - t);
-        let mark_r = Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), vec2(26.0, 18.0));
+        let mark_cx = (r.left() + 16.0) + (r.center().x - (r.left() + 16.0)) * t;
+        let mark_r = Rect::from_center_size(pos2(mark_cx, r.center().y), vec2(26.0, 18.0));
         mark(ui, mark_r, theme::with_alpha(theme::text(), logo_alpha));
         if lh > 0.02 {
             let chevron = if collapsed { icon::CHEVRON_RIGHT } else { icon::CHEVRON_LEFT };
@@ -285,9 +286,11 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         }
         let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
         let s = theme::anim_bool(ui.ctx(), resp.id.with("s"), selected, 0.2);
-        let icon_fg = nav_bg(ui, look, rect, h, s);
-        let icon_col = if is_active { app_accent } else if selected { Color32::WHITE } else { icon_fg };
         let icon_cx = (rect.left() + ICON_X) + (rect.center().x - (rect.left() + ICON_X)) * t;
+        let box_w = rect.width() + (rect.height() - rect.width()) * t;
+        let bg_rect = Rect::from_center_size(pos2(icon_cx, rect.center().y), vec2(box_w, rect.height()));
+        let icon_fg = nav_bg(ui, look, bg_rect, h, s);
+        let icon_col = if is_active { app_accent } else if selected { Color32::WHITE } else { icon_fg };
         glyphs::draw(ui, pos2(icon_cx, rect.center().y), size, glyph, icon_col);
         if a > 0.0 {
             let fg = if is_active {
@@ -495,7 +498,10 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 } else {
                     0.05 * h
                 } + lift;
-                ui.painter().rect_filled(rect, 8.0, theme::glass(bg_alpha));
+                let img_cx = (rect.left() + ICON_X) + (rect.center().x - (rect.left() + ICON_X)) * t;
+                let pl_box_w = rect.width() + (rect.height() - rect.width()) * t;
+                let pl_box = Rect::from_center_size(pos2(img_cx, rect.center().y), vec2(pl_box_w, rect.height()));
+                ui.painter().rect_filled(pl_box, 8.0, theme::glass(bg_alpha));
 
                 let drag_song_key = egui::Id::unique("song-drag-payload");
                 let dragged_song: Option<crate::model::Track> = ui.ctx().data(|d| d.get_temp::<Option<crate::model::Track>>(drag_song_key).flatten());
@@ -504,15 +510,15 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 {
                     let read_only = app.lists.get(&id).is_some_and(|list| !list.c.owned) || id.starts_with("RD") || id.starts_with("OLAK");
                     if read_only {
-                        ui.painter().rect_filled(rect, 8.0, Color32::from_rgba_unmultiplied(220, 70, 70, 38));
-                        ui.painter().rect_stroke(rect, 8.0, egui::Stroke::new(1.5, Color32::from_rgb(235, 95, 95)), egui::StrokeKind::Inside);
+                        ui.painter().rect_filled(pl_box, 8.0, Color32::from_rgba_unmultiplied(220, 70, 70, 38));
+                        ui.painter().rect_stroke(pl_box, 8.0, egui::Stroke::new(1.5, Color32::from_rgb(235, 95, 95)), egui::StrokeKind::Inside);
                         if !down {
                             ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("song-drag-ro-warn"), true));
                             ui.ctx().data_mut(|d| d.insert_temp(drag_song_key, None::<crate::model::Track>));
                         }
                     } else {
-                        ui.painter().rect_filled(rect, 8.0, theme::with_alpha(accent, 0.22));
-                        ui.painter().rect_stroke(rect, 8.0, egui::Stroke::new(1.5, accent), egui::StrokeKind::Inside);
+                        ui.painter().rect_filled(pl_box, 8.0, theme::with_alpha(accent, 0.22));
+                        ui.painter().rect_stroke(pl_box, 8.0, egui::Stroke::new(1.5, accent), egui::StrokeKind::Inside);
                         if !down {
                             app.actions.push(Action::AddTrackToPlaylist(id.clone(), ds));
                             ui.ctx().data_mut(|d| d.insert_temp(drag_song_key, None::<crate::model::Track>));
@@ -520,7 +526,6 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     }
                 }
 
-                let img_cx = (rect.left() + ICON_X) + (rect.center().x - (rect.left() + ICON_X)) * t;
                 let img = Rect::from_center_size(pos2(img_cx, rect.center().y), Vec2::splat(36.0));
                 if let Some(sp_thumb) = app.spotify_playlist_art(&c.title) {
                     paint_cover(ui, img, &[sp_thumb], theme::thumb_radius(), 1.0);
