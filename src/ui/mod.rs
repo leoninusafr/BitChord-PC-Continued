@@ -125,6 +125,7 @@ pub enum Action {
     Dislike(Track),
     Share(Target),
     AddToPlaylist(Vec<Track>),
+    AddTrackToPlaylist(String, Track),
     /// Rows (indices into the open playlist) to take out of it.
     RemoveFromPlaylist(Vec<usize>),
     Download(Track),
@@ -1924,6 +1925,29 @@ impl eframe::App for App {
             let pages = theme::set_mode(&ctx, false);
             nowplaying::overlay(self, &ctx, now);
             theme::set_mode(&ctx, pages);
+        }
+        let drag_song_key = egui::Id::unique("song-drag-payload");
+        if let Some(ds) = ctx.data(|d| d.get_temp::<Option<Track>>(drag_song_key).flatten()) {
+            if ctx.input(|i| i.pointer.any_down()) {
+                if let Some(p) = ctx.input(|i| i.pointer.interact_pos().or(i.pointer.hover_pos())) {
+                    egui::Area::new(egui::Id::unique("song-drag-preview"))
+                        .order(egui::Order::Tooltip)
+                        .interactable(false)
+                        .fixed_pos(p + egui::vec2(14.0, 14.0))
+                        .show(&ctx, |ui| {
+                            egui::Frame::new()
+                                .fill(theme::panel(0.92))
+                                .stroke(egui::Stroke::new(1.0, theme::glass(0.20)))
+                                .corner_radius(10.0)
+                                .inner_margin(egui::Margin::symmetric(10, 6))
+                                .show(ui, |ui| {
+                                    ui.label(egui::RichText::new(format!("+  {}", ds.title)).font(theme::semibold(12.5)).color(theme::text()));
+                                });
+                        });
+                }
+            } else {
+                ctx.data_mut(|d| d.insert_temp(drag_song_key, None::<Track>));
+            }
         }
         self.draw_dialog(&ctx);
         devices_dialog::devices_dialog(self, &ctx);

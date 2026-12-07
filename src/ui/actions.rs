@@ -411,6 +411,18 @@ impl App {
                 if self.logged_in { self.dialog = Some(Dialog::PickPlaylist(tracks)); }
                 else { self.toast("Sign in to edit playlists"); }
             }
+            Action::AddTrackToPlaylist(playlist_id, track) => {
+                if !self.logged_in {
+                    self.toast("Sign in to edit playlists");
+                    return;
+                }
+                let pl_name = self.library.as_ref()
+                    .and_then(|l| l.playlists.iter().find(|c| matches!(&c.target, Target::Playlist(id) if id == &playlist_id)))
+                    .map(|c| c.title.as_str())
+                    .unwrap_or("playlist");
+                self.toast(format!("Added \u{201c}{}\u{201d} to {}", track.title, pl_name));
+                self.backend.request(Req::AddToPlaylist { playlist_id, video_ids: vec![track.id] });
+            }
             Action::RemoveFromPlaylist(mut rows) => {
                 let Some(c) = self.current_collection().filter(|c| c.owned && !c.is_album) else { return };
                 rows.sort_unstable();

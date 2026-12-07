@@ -497,6 +497,29 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 } + lift;
                 ui.painter().rect_filled(rect, 8.0, theme::glass(bg_alpha));
 
+                let drag_song_key = egui::Id::unique("song-drag-payload");
+                let dragged_song: Option<crate::model::Track> = ui.ctx().data(|d| d.get_temp::<Option<crate::model::Track>>(drag_song_key).flatten());
+                if let Some(ds) = dragged_song
+                    && pointer.is_some_and(|p| rect.contains(p))
+                {
+                    let read_only = app.lists.get(&id).is_some_and(|list| !list.c.owned) || id.starts_with("RD") || id.starts_with("OLAK");
+                    if read_only {
+                        ui.painter().rect_filled(rect, 8.0, Color32::from_rgba_unmultiplied(220, 70, 70, 38));
+                        ui.painter().rect_stroke(rect, 8.0, egui::Stroke::new(1.5, Color32::from_rgb(235, 95, 95)), egui::StrokeKind::Inside);
+                        if !down {
+                            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("song-drag-ro-warn"), true));
+                            ui.ctx().data_mut(|d| d.insert_temp(drag_song_key, None::<crate::model::Track>));
+                        }
+                    } else {
+                        ui.painter().rect_filled(rect, 8.0, theme::with_alpha(accent, 0.22));
+                        ui.painter().rect_stroke(rect, 8.0, egui::Stroke::new(1.5, accent), egui::StrokeKind::Inside);
+                        if !down {
+                            app.actions.push(Action::AddTrackToPlaylist(id.clone(), ds));
+                            ui.ctx().data_mut(|d| d.insert_temp(drag_song_key, None::<crate::model::Track>));
+                        }
+                    }
+                }
+
                 let img_cx = (rect.left() + ICON_X) + (rect.center().x - (rect.left() + ICON_X)) * t;
                 let img = Rect::from_center_size(pos2(img_cx, rect.center().y), Vec2::splat(36.0));
                 if let Some(sp_thumb) = app.spotify_playlist_art(&c.title) {
@@ -580,6 +603,10 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     Vec::new()
                 }
             };
+            if ui.ctx().data_mut(|d| d.get_temp::<bool>(egui::Id::unique("song-drag-ro-warn")).unwrap_or(false)) {
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("song-drag-ro-warn"), false));
+                app.toast("Can only drop songs into your own playlists");
+            }
 
             let mut clicked_sp: Option<crate::transfer::spotify::Entry> = None;
             let mut play_sp: Option<crate::transfer::spotify::Entry> = None;

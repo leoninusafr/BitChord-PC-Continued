@@ -55,7 +55,7 @@ fn details_content(app: &mut App, ui: &mut Ui) {
         header_title,
         theme::bold(17.0),
         theme::text(),
-        app.playing(),
+        false,
         is_link,
     );
     let _ = hdr_resp;
