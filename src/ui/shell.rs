@@ -2,7 +2,7 @@
 
 use egui::{Align2, Color32, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
 
-use super::widgets::{self, icon_at, icon_button, named, paint_cover, text_at};
+use super::widgets::{self, icon_at, named, paint_cover, text_at};
 use super::{Action, App, LibTab, NpTab, Page, Repeat, fmt_time, glyphs};
 use crate::model::Target;
 use crate::shader::Params;
@@ -366,32 +366,37 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             return;
         }
         // The heading folds away with the labels.
-        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0 * (1.0 - t)), Sense::hover());
+        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0 * (1.0 - t)), Sense::hover());
         if a > 0.0 {
-            ui.painter().text(head.left_top() + vec2(8.0, 0.0), Align2::LEFT_TOP, "PLAYLISTS", theme::semibold(11.0), theme::with_alpha(theme::text_faint(), a));
+            ui.painter().text(pos2(head.left() + 8.0, head.center().y), Align2::LEFT_CENTER, "PLAYLISTS", theme::semibold(11.0), theme::with_alpha(theme::text_faint(), a));
             if app.logged_in {
                 let near_area = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| {
                     let zone = Rect::from_min_max(
-                        head.min - vec2(12.0, 24.0),
+                        head.min - vec2(12.0, 20.0),
                         pos2(head.right() + 12.0, ui.ctx().content_rect().bottom()),
                     );
                     zone.contains(p)
                 });
-                let plus_rect = Rect::from_center_size(pos2(head.right() - 12.0, head.center().y - 2.0), vec2(20.0, 20.0));
-                let resp = named(ui.interact(plus_rect, ui.scope_id().with("sidebar-new-pl"), Sense::click()), "New playlist")
-                    .on_hover_text("New playlist")
+                let pill_w = 68.0;
+                let pill_h = 22.0;
+                let pill_rect = Rect::from_min_size(
+                    pos2(head.right() - pill_w - 4.0, head.center().y - pill_h / 2.0),
+                    vec2(pill_w, pill_h),
+                );
+                let resp = named(ui.interact(pill_rect, ui.scope_id().with("sidebar-new-pl"), Sense::click()), "New playlist")
+                    .on_hover_text("Create playlist")
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
                 let vis = theme::anim_bool(ui.ctx(), "sidebar-new-pl-vis", near_area || resp.hovered(), 0.14);
                 if vis > 0.02 {
                     let alpha = a * vis;
-                    let c = plus_rect.center();
-                    if resp.hovered() {
-                        ui.painter().circle_filled(c, 9.0, theme::glass(0.09 * alpha));
-                    }
+                    let bg_a = if resp.hovered() { 0.14 } else { 0.07 };
+                    ui.painter().rect_filled(pill_rect, pill_h / 2.0, theme::glass(bg_a * alpha));
                     let col = theme::with_alpha(if resp.hovered() { theme::text() } else { theme::text_dim() }, alpha);
+                    let pc = pos2(pill_rect.left() + 12.0, pill_rect.center().y);
                     let stroke = egui::Stroke::new(1.5, col);
-                    ui.painter().line_segment([pos2(c.x - 4.5, c.y), pos2(c.x + 4.5, c.y)], stroke);
-                    ui.painter().line_segment([pos2(c.x, c.y - 4.5), pos2(c.x, c.y + 4.5)], stroke);
+                    ui.painter().line_segment([pos2(pc.x - 4.0, pc.y), pos2(pc.x + 4.0, pc.y)], stroke);
+                    ui.painter().line_segment([pos2(pc.x, pc.y - 4.0), pos2(pc.x, pc.y + 4.0)], stroke);
+                    ui.painter().text(pos2(pill_rect.left() + 21.0, pill_rect.center().y), Align2::LEFT_CENTER, "Create", theme::semibold(11.5), col);
                 }
                 if resp.clicked() {
                     app.actions.push(Action::NewPlaylist(Vec::new()));
@@ -1808,11 +1813,15 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
 
     let mut tool_x = speaker_rect.left() - 20.0;
 
+    // Unified brightness/size for all right-side utility icons (Devices, Details, Queue, Lyrics)
+    let r_ink = |h: f32| theme::lerp_color(theme::with_alpha(theme::text(), 0.72), theme::text(), h);
+    let r_size = 17.5_f32;
+
     // Devices / Connect Button
     if !compact {
         let r = rbtn(ui, tool_x, "devices", "Connect to a device");
         let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered() || app.devices_open, 0.15);
-        glyphs::draw(ui, r.rect.center(), 18.0, glyphs::DEVICES, if app.devices_open { accent } else { ink(h) });
+        glyphs::draw(ui, r.rect.center(), r_size, glyphs::DEVICES, if app.devices_open { accent } else { r_ink(h) });
         if r.clicked() {
             app.actions.push(Action::ToggleDevices);
         }
@@ -1825,16 +1834,16 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
         let tip = if is_details_open { "Hide now playing view" } else { "Now playing view" };
         let r = rbtn(ui, tool_x, "details", tip);
         let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered() || is_details_open, 0.15);
-        let icon_fg = if is_details_open { accent } else { ink(h) };
+        let icon_fg = if is_details_open { accent } else { r_ink(h) };
 
         // Authentic Spotify-style Now Playing View screen/sidebar icon
         let center = r.rect.center();
-        let box_w = 16.0;
-        let box_h = 13.0;
+        let box_w = 15.5;
+        let box_h = 12.5;
         let screen_box = Rect::from_center_size(center, vec2(box_w, box_h));
-        ui.painter().rect_stroke(screen_box, 2.5, egui::Stroke::new(1.3, icon_fg), egui::StrokeKind::Inside);
-        let split_x = screen_box.right() - 5.5;
-        ui.painter().vline(split_x, (screen_box.top() + 1.0)..=(screen_box.bottom() - 1.0), egui::Stroke::new(1.3, icon_fg));
+        ui.painter().rect_stroke(screen_box, 2.5, egui::Stroke::new(1.5, icon_fg), egui::StrokeKind::Inside);
+        let split_x = screen_box.right() - 5.2;
+        ui.painter().vline(split_x, (screen_box.top() + 1.0)..=(screen_box.bottom() - 1.0), egui::Stroke::new(1.5, icon_fg));
         if is_details_open {
             let right_panel = Rect::from_min_max(pos2(split_x + 1.0, screen_box.top() + 1.5), pos2(screen_box.right() - 1.5, screen_box.bottom() - 1.5));
             ui.painter().rect_filled(right_panel, 1.0, accent);
@@ -1852,7 +1861,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let queue_open = if app.np_open { app.np_tab == NpTab::UpNext } else { app.queue_open };
     let r = rbtn(ui, tool_x, "queue", "Queue");
     let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.15);
-    glyphs::draw(ui, r.rect.center(), 18.0, glyphs::QUEUE, if queue_open { accent } else { ink(h) });
+    glyphs::draw(ui, r.rect.center(), r_size, glyphs::QUEUE, if queue_open { accent } else { r_ink(h) });
     if r.clicked() {
         if app.np_open {
             app.np_tab = if queue_open { NpTab::Art } else { NpTab::UpNext };
@@ -1869,7 +1878,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let lyrics_on = app.np_open && app.np_tab == NpTab::Lyrics && !app.no_lyrics();
     let r = rbtn(ui, tool_x, "lyrics", "Lyrics");
     let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.15);
-    glyphs::draw(ui, r.rect.center(), 18.0, if lyrics_on { glyphs::LYRICS } else { glyphs::LYRICS_OFF }, if lyrics_on { accent } else { ink(h) });
+    glyphs::draw(ui, r.rect.center(), r_size, if lyrics_on { glyphs::LYRICS } else { glyphs::LYRICS_OFF }, if lyrics_on { accent } else { r_ink(h) });
     if r.clicked() {
         if lyrics_on {
             app.np_open = false;
@@ -1926,7 +1935,7 @@ fn volume_slider_apple(app: &mut App, ui: &mut Ui, slider: Rect, speaker: Rect, 
     let sresp = named(sresp, "Mute / Volume").on_hover_cursor(egui::CursorIcon::PointingHand);
     let sh = theme::anim_bool(&ctx, sresp.id.with("h"), sresp.hovered(), 0.15);
     let step = glyphs::volume_step(vol);
-    glyphs::draw(ui, speaker.center(), 18.0, glyphs::VOLUME[step], theme::lerp_color(theme::text_dim(), theme::text(), sh));
+    glyphs::draw(ui, speaker.center(), 17.5, glyphs::VOLUME[step], theme::lerp_color(theme::with_alpha(theme::text(), 0.72), theme::text(), sh));
 
     if sresp.hovered() {
         let scroll = ui.input(|i| i.smooth_scroll_delta.y);
@@ -1987,16 +1996,49 @@ fn volume_slider_apple(app: &mut App, ui: &mut Ui, slider: Rect, speaker: Rect, 
 // ------------------------------------------------------------------ queue drawer
 
 pub fn queue_drawer(app: &mut App, ui: &mut Ui) {
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("Up next").font(theme::bold(20.0)));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            // Left of the window buttons, which sit over the drawer's top right.
-            ui.add_space(super::titlebar::right_gap(ui.ctx(), ui.max_rect(), 0.0));
-            if icon_button(ui, icon::X, 16.0, "Close queue", false).clicked() {
-                app.queue_open = false;
-            }
-        });
-    });
+    let hdr_w = ui.available_width();
+    let (h_box, _) = ui.allocate_exact_size(vec2(hdr_w, 28.0), Sense::hover());
+    let near_hdr = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| h_box.expand2(vec2(12.0, 14.0)).contains(p));
+    let collapse_vis = theme::anim_bool(ui.ctx(), "queue-hdr-collapse", near_hdr, 0.16);
+    if collapse_vis > 0.02 {
+        let btn_r = Rect::from_min_size(pos2(h_box.left(), h_box.center().y - 11.0), Vec2::splat(22.0));
+        let c_resp = named(ui.interact(btn_r, ui.scope_id().with("queue-collapse"), Sense::click()), "Close queue")
+            .on_hover_text("Close queue")
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if c_resp.hovered() {
+            ui.painter().circle_filled(btn_r.center(), 10.0, theme::glass(0.10 * collapse_vis));
+        }
+        let col = theme::with_alpha(if c_resp.hovered() { theme::text() } else { theme::text_dim() }, collapse_vis);
+        icon_at(ui, btn_r.center(), icon::CHEVRON_RIGHT, 15.0, col);
+        if c_resp.clicked() {
+            app.queue_open = false;
+        }
+    }
+    let shift_x = 26.0 * collapse_vis;
+    ui.painter().text(
+        pos2(h_box.left() + shift_x, h_box.center().y),
+        Align2::LEFT_CENTER,
+        "Up next",
+        theme::bold(20.0),
+        theme::text(),
+    );
+    if let Some((target, label)) = app.queue_source.as_ref().and_then(|s| match s {
+        Target::Playlist(_) => Some((s.clone(), "Open playlist")),
+        Target::Album(_) => Some((s.clone(), "Open album")),
+        _ => None,
+    }) {
+        ui.add_space(4.0);
+        let resp = ui.add(
+            egui::Label::new(egui::RichText::new(label).font(theme::semibold(12.0)).color(theme::text_dim())).sense(Sense::click()),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if resp.hovered() {
+            ui.painter().hline(resp.rect.x_range(), resp.rect.bottom() - 1.0, egui::Stroke::new(1.0, theme::text()));
+        }
+        if resp.clicked() {
+            app.actions.push(Action::Open(target));
+        }
+    }
     ui.add_space(8.0);
     queue_list(app, ui, "drawer");
 }

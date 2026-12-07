@@ -27,27 +27,44 @@ fn details_content(app: &mut App, ui: &mut Ui) {
         None => ("Now Playing", None),
     };
 
-    ui.horizontal(|ui| {
-        let avail_w = (ui.available_width() - 8.0).max(10.0);
-        let (h_box, _) = ui.allocate_exact_size(vec2(avail_w, 24.0), Sense::hover());
-        let is_link = header_target.is_some();
-        let (_, h_resp) = super::widgets::marquee_title(
-            ui,
-            ui.scope_id().with("details-header-title"),
-            h_box,
-            header_title,
-            theme::bold(17.0),
-            theme::text(),
-            app.playing(),
-            is_link,
-        );
-        if let Some(target) = header_target {
-            let h_resp = h_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-            if h_resp.clicked() {
-                app.actions.push(Action::Open(target));
-            }
+    let hdr_w = (ui.available_width() - 8.0).max(10.0);
+    let (h_box, hdr_resp) = ui.allocate_exact_size(vec2(hdr_w, 26.0), Sense::hover());
+    let near_hdr = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| h_box.expand2(vec2(12.0, 14.0)).contains(p));
+    let collapse_vis = theme::anim_bool(ui.ctx(), "details-hdr-collapse", near_hdr, 0.16);
+    if collapse_vis > 0.02 {
+        let btn_r = Rect::from_min_size(pos2(h_box.left(), h_box.center().y - 11.0), Vec2::splat(22.0));
+        let c_resp = named(ui.interact(btn_r, ui.scope_id().with("details-collapse"), Sense::click()), "Close now playing view")
+            .on_hover_text("Close now playing view")
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if c_resp.hovered() {
+            ui.painter().circle_filled(btn_r.center(), 10.0, theme::glass(0.10 * collapse_vis));
         }
-    });
+        let col = theme::with_alpha(if c_resp.hovered() { theme::text() } else { theme::text_dim() }, collapse_vis);
+        super::widgets::icon_at(ui, btn_r.center(), crate::theme::icon::CHEVRON_RIGHT, 15.0, col);
+        if c_resp.clicked() {
+            app.details_open = false;
+        }
+    }
+    let shift_x = 26.0 * collapse_vis;
+    let title_box = Rect::from_min_max(pos2(h_box.left() + shift_x, h_box.top()), h_box.max);
+    let is_link = header_target.is_some();
+    let (_, h_resp) = super::widgets::marquee_title(
+        ui,
+        ui.scope_id().with("details-header-title"),
+        title_box,
+        header_title,
+        theme::bold(17.0),
+        theme::text(),
+        app.playing(),
+        is_link,
+    );
+    let _ = hdr_resp;
+    if let Some(target) = header_target {
+        let h_resp = h_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        if h_resp.clicked() {
+            app.actions.push(Action::Open(target));
+        }
+    }
     ui.add_space(10.0);
 
     let Some(t) = track else {
@@ -257,12 +274,36 @@ fn details_content(app: &mut App, ui: &mut Ui) {
 
             // 4. "Next in queue" (Up Next Peek)
             let next_t = if app.mix_hold().is_some() {
-                app.current()
+                app.current().cloned()
             } else {
-                app.queue.upcoming()
+                app.queue.upcoming().cloned()
             };
             if let Some(next_t) = next_t {
-                ui.label(egui::RichText::new("Next in queue").font(theme::bold(14.0)).color(theme::text()));
+                let src_target = app.queue_source.as_ref().and_then(|s| match s {
+                    Target::Playlist(_) => Some((s.clone(), "Open playlist")),
+                    Target::Album(_) => Some((s.clone(), "Open album")),
+                    _ => None,
+                });
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("Next in queue").font(theme::bold(14.0)).color(theme::text()));
+                    if let Some((target, label)) = src_target {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let resp = ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(label).font(theme::semibold(12.0)).color(theme::text_dim()),
+                                )
+                                .sense(Sense::click()),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if resp.hovered() {
+                                ui.painter().hline(resp.rect.x_range(), resp.rect.bottom() - 1.0, egui::Stroke::new(1.0, theme::text()));
+                            }
+                            if resp.clicked() {
+                                app.actions.push(Action::Open(target));
+                            }
+                        });
+                    }
+                });
                 ui.add_space(6.0);
 
                 let (peek_rect, peek_resp) = ui.allocate_exact_size(vec2(width, 56.0), Sense::click());
