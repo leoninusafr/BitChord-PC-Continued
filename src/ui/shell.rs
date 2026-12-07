@@ -560,14 +560,15 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 // Spotify-style direct play on cover hover, animated equalizer when playing, or pause glyph when paused
                 let cover_resp = ui.interact(img, resp.id.with("c_play"), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
+                let hover_play = h * (1.0 - t);
                 let play_fade = theme::anim_bool(ui.ctx(), resp.id.with("c_play_fade"), is_playing, 0.16);
                 let active_fade = theme::anim_bool(ui.ctx(), resp.id.with("c_act_fade"), is_active, 0.16);
                 let base_scrim = (0.30 + 0.15 * play_fade) * active_fade;
-                let scrim = base_scrim.max(0.40 * h);
+                let scrim = base_scrim.max(0.40 * hover_play);
                 if scrim > 0.01 {
                     ui.painter().rect_filled(img, theme::thumb_radius(), Color32::from_black_alpha((scrim * 255.0) as u8));
                 }
-                let idle_a = active_fade * (1.0 - h);
+                let idle_a = active_fade * (1.0 - hover_play);
                 if idle_a > 0.01 {
                     if play_fade > 0.01 {
                         let t_now = ui.ctx().input(|i| i.time);
@@ -577,8 +578,8 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                         widgets::play_pause_glyph(ui, img.center(), 7.5, theme::with_alpha(Color32::WHITE, idle_a * (1.0 - play_fade)), true);
                     }
                 }
-                if h > 0.01 {
-                    widgets::play_pause_glyph(ui, img.center(), 8.0, theme::with_alpha(Color32::WHITE, h), is_playing);
+                if hover_play > 0.01 {
+                    widgets::play_pause_glyph(ui, img.center(), 8.0, theme::with_alpha(Color32::WHITE, hover_play), is_playing);
                 }
 
                 if a > 0.0 {
