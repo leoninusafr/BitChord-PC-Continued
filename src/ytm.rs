@@ -900,6 +900,33 @@ pub async fn saved_albums(api: &Api) -> anyhow::Result<Vec<Card>> {
     saved(api, "4qmFsgIoEhRGRW11c2ljX2xpa2VkX2FsYnVtcxoQZ2dNR0tnUUlBQkFCb0FZQg%3D%3D").await
 }
 
+pub async fn saved_artists(api: &Api) -> anyhow::Result<Vec<Card>> {
+    let v = api.call_signed_in("browse", json!({ "browseId": "FEmusic_library_corpus_artists" })).await?;
+    let sections = arr(&v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]["sectionListRenderer"]["contents"]);
+    let mut cards = grid_cards(sections);
+    if cards.is_empty() {
+        for s in sections {
+            for item in arr(&s["musicShelfRenderer"]["contents"]) {
+                let r = &item["musicResponsiveListItemRenderer"];
+                let Some(id) = r["navigationEndpoint"]["browseEndpoint"]["browseId"].as_str() else { continue };
+                let cols = arr(&r["flexColumns"]);
+                let title = cols.first().and_then(|c| text(&c["musicResponsiveListItemFlexColumnRenderer"]["text"])).unwrap_or_default();
+                if title.is_empty() { continue; }
+                let subtitle = cols.get(1).and_then(|c| text(&c["musicResponsiveListItemFlexColumnRenderer"]["text"])).unwrap_or_default();
+                cards.push(Card {
+                    title,
+                    subtitle,
+                    thumbs: thumbs(&r["thumbnail"]["musicThumbnailRenderer"]["thumbnail"]["thumbnails"]),
+                    target: Target::Artist(id.to_owned()),
+                    round: true,
+                    links: Vec::new(),
+                });
+            }
+        }
+    }
+    Ok(cards)
+}
+
 /// The signed-in account's name and photo, as its account menu shows them (for a brand
 /// account, the channel's).
 pub async fn account(api: &Api) -> anyhow::Result<(Option<String>, Option<String>)> {

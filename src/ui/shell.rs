@@ -1799,8 +1799,8 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
         named(resp, name).on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand)
     };
 
-    let vol_slider_w = if compact { 72.0 } else { 96.0 };
-    let vol_slider_rect = Rect::from_min_size(pos2(right_rect.right() - vol_slider_w, cy - 12.0), vec2(vol_slider_w, 24.0));
+    let vol_slider_w = if compact { 72.0 } else { 90.0 };
+    let vol_slider_rect = Rect::from_min_size(pos2(right_rect.right() - vol_slider_w - 6.0, cy - 12.0), vec2(vol_slider_w, 24.0));
     let speaker_rect = Rect::from_center_size(pos2(vol_slider_rect.left() - 16.0, cy), Vec2::splat(28.0));
 
     // Apple-style expandable volume slider (always visible!)

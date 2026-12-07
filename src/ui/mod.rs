@@ -80,6 +80,7 @@ pub enum LibTab {
     Songs,
     Spotify,
     Albums,
+    Artists,
     History,
     Uploads,
 }

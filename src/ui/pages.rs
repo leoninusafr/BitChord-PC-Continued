@@ -34,11 +34,12 @@ fn feed_columns(width: f32, square: bool) -> usize {
 fn feed_tile(ui: &Ui, square: bool) -> f32 {
     let width = ui.available_width();
     let min = if square { 144.0 } else { 270.0 };
-    if width < 1024.0 {
-        return min;
-    }
-    let cols = feed_columns(width, square);
-    ((width - 20.0 * (cols - 1) as f32) / cols as f32).max(min)
+    let cols = if width < 1024.0 {
+        ((width + 20.0) / (min + 20.0)).floor().max(1.0) as usize
+    } else {
+        feed_columns(width, square)
+    };
+    ((width - 20.0 * (cols - 1) as f32) / cols as f32).max(min.min(width))
 }
 
 pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
@@ -1639,12 +1640,13 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
         return;
     }
     ui.add_space(12.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(10.0, 8.0);
         for (t, label) in [
             (LibTab::Playlists, "Playlists"),
             (LibTab::Songs, "Liked songs"),
             (LibTab::Albums, "Albums"),
+            (LibTab::Artists, "Artists"),
             (LibTab::History, "History"),
             (LibTab::Uploads, "Uploads"),
         ] {
@@ -1658,11 +1660,15 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 }
             }
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if pill(ui, "New playlist", Some(icon::LIST_PLUS), false).clicked() {
-                app.actions.push(Action::NewPlaylist(Vec::new()));
-            }
-        });
+        if ui.available_width() >= 150.0 {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if pill(ui, "New playlist", Some(icon::LIST_PLUS), false).clicked() {
+                    app.actions.push(Action::NewPlaylist(Vec::new()));
+                }
+            });
+        } else if pill(ui, "New playlist", Some(icon::LIST_PLUS), false).clicked() {
+            app.actions.push(Action::NewPlaylist(Vec::new()));
+        }
     });
     ui.add_space(12.0);
     let grid = card_grid;
@@ -1722,8 +1728,8 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                         app.actions.push(Action::Play(t, 0));
                     }
                     if app.transfer.cookie().is_some() {
-                        let label = if app.two_way_syncing { "Syncing with Spotify…" } else { "2-Way Sync with Spotify" };
-                        if pill(ui, label, Some(icon::ROTATE_CW), false).clicked() && !app.two_way_syncing {
+                        let label = if app.two_way_syncing { "Syncing from Spotify…" } else { "Sync from Spotify" };
+                        if pill(ui, label, Some(icon::HEART), false).clicked() && !app.two_way_syncing {
                             app.actions.push(Action::StartTwoWayLikedSync);
                         }
                     }
@@ -1737,8 +1743,8 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 ui.label(RichText::new("Songs you like will appear here.").font(theme::regular(13.5)).color(theme::text_faint()));
                 if app.transfer.cookie().is_some() {
                     ui.add_space(12.0);
-                    let label = if app.two_way_syncing { "Syncing with Spotify…" } else { "Import Liked Songs from Spotify (2-Way)" };
-                    if pill(ui, label, Some(icon::ROTATE_CW), true).clicked() && !app.two_way_syncing {
+                    let label = if app.two_way_syncing { "Syncing from Spotify…" } else { "Import Liked Songs from Spotify" };
+                    if pill(ui, label, Some(icon::HEART), true).clicked() && !app.two_way_syncing {
                         app.actions.push(Action::StartTwoWayLikedSync);
                     }
                 }
@@ -1862,6 +1868,16 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                     });
                 }
                 LibTab::Albums => grid(ui, &lib.albums, &mut app.actions),
+                LibTab::Artists => {
+                    if lib.artists.is_empty() {
+                        ui.add_space(24.0);
+                        ui.label(RichText::new("No followed artists yet").font(theme::semibold(15.0)).color(theme::text_dim()));
+                        ui.add_space(4.0);
+                        ui.label(RichText::new("Artists you subscribe to or follow on YouTube Music will appear here.").font(theme::regular(13.0)).color(theme::text_faint()));
+                    } else {
+                        grid(ui, &lib.artists, &mut app.actions);
+                    }
+                }
                 LibTab::Songs | LibTab::Spotify | LibTab::History | LibTab::Uploads => unreachable!(),
             }
         }

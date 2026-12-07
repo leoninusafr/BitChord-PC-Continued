@@ -232,6 +232,7 @@ pub struct ArtistPage {
 pub struct Library {
     pub playlists: Vec<Card>,
     pub albums: Vec<Card>,
+    pub artists: Vec<Card>,
     /// That half didn't load (YouTube Music refused it, say): the one shown stays.
     pub playlists_failed: bool,
     pub albums_failed: bool,
@@ -1106,7 +1107,7 @@ impl Backend {
         let api = &*self.api;
         // Liked songs are Liked Music, loaded like any playlist. Each half shows
         // without the other; it only fails when both do.
-        let (pls, albums) = tokio::join!(ytm::saved_playlists(api), ytm::saved_albums(api));
+        let (pls, albums, artists) = tokio::join!(ytm::saved_playlists(api), ytm::saved_albums(api), ytm::saved_artists(api));
         let pls = match (pls, &albums) {
             (Err(e), Err(_)) => return Err(e),
             (pls, _) => pls,
@@ -1117,11 +1118,15 @@ impl Backend {
         if let Err(e) = &albums {
             log::warn!("saved albums didn't load: {e:#}");
         }
+        if let Err(e) = &artists {
+            log::warn!("saved artists didn't load: {e:#}");
+        }
         Ok(Resp::Library(Library {
             playlists_failed: pls.is_err(),
             albums_failed: albums.is_err(),
             playlists: pls.map(|p| p.into_iter().filter(saved_playlist_visible).collect()).unwrap_or_default(),
             albums: albums.unwrap_or_default(),
+            artists: artists.unwrap_or_default(),
         }))
     }
 
