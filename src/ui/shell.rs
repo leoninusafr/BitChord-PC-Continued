@@ -305,13 +305,21 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             }
         }
         if resp.clicked() {
-            *go_to = Some(page);
+            if page == Page::Home {
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("home-scroll-top-req"), true));
+                if !selected {
+                    *go_to = Some(page);
+                }
+            } else {
+                *go_to = Some(page);
+            }
         }
     };
     let p = app.page.clone();
     let liked_active = widgets::active_state(ui, &Target::Playlist(super::lists::LIKED_MUSIC.into())).is_some();
     const APPLE: f32 = glyphs::APPLE_GLYPH;
     const LUCIDE: f32 = glyphs::LUCIDE_GLYPH;
+    nav(ui, glyphs::HOME, APPLE, "Home", Page::Home, p == Page::Home, false, &mut go_to);
     nav(ui, glyphs::LIBRARY, APPLE, "Library", Page::Library(LibTab::Playlists), matches!(p, Page::Library(LibTab::Playlists)), false, &mut go_to);
     nav(ui, glyphs::HEART, APPLE, "Liked Songs", Page::Library(LibTab::Songs), matches!(p, Page::Library(LibTab::Songs)), liked_active, &mut go_to);
     nav(ui, glyphs::DOWNLOAD, APPLE, "Downloads", Page::Downloads, p == Page::Downloads, false, &mut go_to);
@@ -794,26 +802,14 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
         app.nav_forward();
     }
 
-    // Spicetify Random Song Dice ("Würfel")
-    let dice_r = Rect::from_center_size(pos2(left_start + 84.0, cy), Vec2::splat(28.0));
-    let dice_resp = ui.interact(dice_r, ui.scope_id().with("top-dice"), Sense::click());
-    let dice_resp = named(dice_resp, "Play a random song").on_hover_text("Play a random song").on_hover_cursor(egui::CursorIcon::PointingHand);
-    let dh = theme::anim_bool(ui.ctx(), dice_resp.id.with("dh"), dice_resp.hovered(), 0.12);
-    ui.painter().circle_filled(dice_r.center(), 14.0, theme::glass(0.08 + 0.12 * dh));
-    let dice_fg = theme::lerp_color(theme::text_dim(), theme::text(), dh);
-    glyphs::draw(ui, dice_r.center(), 18.0, glyphs::DICE, dice_fg);
-    if dice_resp.clicked() {
-        app.actions.push(Action::PlayRandomSong);
-    }
-
-    // 2. CENTER SECTION: Home Button (left of search), Search Pill, Discover/New
+    // 2. CENTER SECTION: Random Song Dice (left of search), Search Pill, Discover/New
     let right = panel.right() - right_gap;
 
     const HOME_SEARCH_GAP: f32 = 9.0;
     const BTN_RADIUS: f32 = 16.0; // 32px diameter circle buttons
 
-    // Safe boundaries to prevent collisions with Dice/Nav on left or Account on right
-    let left_boundary = left_start + 108.0;
+    // Safe boundaries to prevent collisions with Nav on left or Account on right
+    let left_boundary = left_start + 74.0;
     let right_boundary = right - 74.0;
     let cx = panel.center().x;
 
@@ -821,26 +817,24 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
     let clear_right = (right_boundary - cx).max(40.0);
     let clear_half = clear_left.min(clear_right);
 
-    // Calculate dynamic search width so [Home] [Search Pill] [Discover] stays centered and never overlaps
+    // Calculate dynamic search width so [Dice] [Search Pill] [Discover] stays centered and never overlaps
     let wing_w = BTN_RADIUS * 2.0 + HOME_SEARCH_GAP;
     let max_search_w = ((clear_half - wing_w) * 2.0).clamp(34.0, 360.0);
     let search_w = max_search_w;
 
     let s_rect = Rect::from_center_size(pos2(cx, cy), vec2(search_w, 34.0));
 
-    // Home Button: anchored directly to the left of the search pill
-    let home_center_x = s_rect.left() - HOME_SEARCH_GAP - BTN_RADIUS;
-    let home_r = Rect::from_center_size(pos2(home_center_x, cy), Vec2::splat(BTN_RADIUS * 2.0));
-    let is_home = app.page == Page::Home;
-    let home_resp = ui.interact(home_r, ui.scope_id().with("top-home"), Sense::click()).on_hover_text("Home").on_hover_cursor(egui::CursorIcon::PointingHand);
-    let hh = theme::anim_bool(ui.ctx(), home_resp.id.with("hh"), home_resp.hovered(), 0.12);
-    ui.painter().circle_filled(home_r.center(), BTN_RADIUS, theme::glass(if is_home { 0.16 } else { 0.06 + 0.08 * hh }));
-    glyphs::draw(ui, home_r.center(), 18.0, glyphs::HOME, if is_home { Color32::WHITE } else { theme::lerp_color(theme::text_dim(), theme::text(), hh) });
-    if home_resp.clicked() {
-        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("home-scroll-top-req"), true));
-        if !is_home {
-            app.actions.push(Action::Go(Page::Home));
-        }
+    // Random Song Dice ("Würfel"): anchored directly to the left of the search pill
+    let dice_center_x = s_rect.left() - HOME_SEARCH_GAP - BTN_RADIUS;
+    let dice_r = Rect::from_center_size(pos2(dice_center_x, cy), Vec2::splat(BTN_RADIUS * 2.0));
+    let dice_resp = ui.interact(dice_r, ui.scope_id().with("top-dice"), Sense::click());
+    let dice_resp = named(dice_resp, "Play a random song").on_hover_text("Play a random song").on_hover_cursor(egui::CursorIcon::PointingHand);
+    let dh = theme::anim_bool(ui.ctx(), dice_resp.id.with("dh"), dice_resp.hovered(), 0.12);
+    ui.painter().circle_filled(dice_r.center(), BTN_RADIUS, theme::glass(0.06 + 0.08 * dh));
+    let dice_fg = theme::lerp_color(theme::text_dim(), theme::text(), dh);
+    glyphs::draw(ui, dice_r.center(), 18.0, glyphs::DICE, dice_fg);
+    if dice_resp.clicked() {
+        app.actions.push(Action::PlayRandomSong);
     }
 
     // Centered Search Pill (keep clear button area separate so clicks on X are never stolen)
