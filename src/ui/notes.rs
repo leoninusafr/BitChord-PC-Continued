@@ -222,25 +222,28 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
         });
         hline(ui);
         let max_h = (ctx.content_rect().height() - 330.0).clamp(160.0, 460.0);
-        egui::ScrollArea::vertical().id_salt("release-notes-scroll").max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
-            egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 18, bottom: 18 }).show(ui, |ui| {
-                match &body {
-                    Some(md) => show(ui, &parse(md), 14.0),
-                    None => {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.add_space(8.0);
-                            ui.label(egui::RichText::new("Loading release notes…").color(theme::text_dim()));
-                        });
+        ui.scope(|ui| {
+            ui.spacing_mut().scroll.floating = false;
+            egui::ScrollArea::vertical().id_salt("release-notes-scroll").max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
+                egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 18, bottom: 18 }).show(ui, |ui| {
+                    match &body {
+                        Some(md) => show(ui, &parse(md), 14.0),
+                        None => {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.add_space(8.0);
+                                ui.label(egui::RichText::new("Loading release notes…").color(theme::text_dim()));
+                            });
+                        }
                     }
-                }
-                ui.add_space(8.0);
-                github_link(ui);
+                    ui.add_space(8.0);
+                    github_link(ui);
+                });
             });
         });
         hline(ui);
         egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 16, bottom: 16 }).show(ui, |ui| {
-            ui.allocate_ui_with_layout(vec2(ui.available_width(), 34.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), 38.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 if d.ready {
                     restart = widgets::pill(ui, "Restart to update", None, true).clicked();
