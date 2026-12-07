@@ -287,7 +287,8 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         let s = theme::anim_bool(ui.ctx(), resp.id.with("s"), selected, 0.2);
         let icon_fg = nav_bg(ui, look, rect, h, s);
         let icon_col = if is_active { app_accent } else if selected { Color32::WHITE } else { icon_fg };
-        glyphs::draw(ui, pos2(rect.left() + ICON_X, rect.center().y), size, glyph, icon_col);
+        let icon_cx = (rect.left() + ICON_X) + (rect.center().x - (rect.left() + ICON_X)) * t;
+        glyphs::draw(ui, pos2(icon_cx, rect.center().y), size, glyph, icon_col);
         if a > 0.0 {
             let fg = if is_active {
                 app_accent
@@ -496,7 +497,8 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 } + lift;
                 ui.painter().rect_filled(rect, 8.0, theme::glass(bg_alpha));
 
-                let img = Rect::from_center_size(pos2(rect.left() + ICON_X, rect.center().y), Vec2::splat(36.0));
+                let img_cx = (rect.left() + ICON_X) + (rect.center().x - (rect.left() + ICON_X)) * t;
+                let img = Rect::from_center_size(pos2(img_cx, rect.center().y), Vec2::splat(36.0));
                 if let Some(sp_thumb) = app.spotify_playlist_art(&c.title) {
                     paint_cover(ui, img, &[sp_thumb], theme::thumb_radius(), 1.0);
                 } else {

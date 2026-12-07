@@ -713,7 +713,12 @@ impl App {
             listened_at: 0,
             queue_checked: None,
             was_focused: false,
-            queue_source: None,
+            queue_source: get("queue_source").and_then(|s| {
+                if let Some(id) = s.strip_prefix("playlist:") { Some(Target::Playlist(id.to_owned())) }
+                else if let Some(id) = s.strip_prefix("album:") { Some(Target::Album(id.to_owned())) }
+                else if let Some(id) = s.strip_prefix("artist:") { Some(Target::Artist(id.to_owned())) }
+                else { None }
+            }),
             play_pending: None,
             bg,
             glass,
@@ -2069,6 +2074,13 @@ impl eframe::App for App {
         storage.set_string("show_trans", b(self.show_trans));
         storage.set_string("blocked_tracks", serde_json::to_string(&self.blocked_tracks).unwrap_or_default());
         storage.set_string("blocked_artists", serde_json::to_string(&self.blocked_artists).unwrap_or_default());
+        let qsrc = match &self.queue_source {
+            Some(Target::Playlist(id)) => format!("playlist:{id}"),
+            Some(Target::Album(id)) => format!("album:{id}"),
+            Some(Target::Artist(id)) => format!("artist:{id}"),
+            _ => String::new(),
+        };
+        storage.set_string("queue_source", qsrc);
         // Background test runs mustn't change the listener's sources or per-song picks.
         if std::env::var_os("YTM_BACKGROUND").is_none() || std::env::var_os("YTM_SAVE_SESSION").is_some() {
             self.lyric_prefs.save(storage);
