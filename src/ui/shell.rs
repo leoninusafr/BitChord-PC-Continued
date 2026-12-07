@@ -249,14 +249,15 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     // Logo with Spotify-style hover collapse/expand icon & click to toggle sidebar
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        let btn_w = 54.0;
-        let (r, resp) = ui.allocate_exact_size(vec2(btn_w, 32.0), Sense::click());
+        let (r, _) = ui.allocate_exact_size(vec2(48.0, 32.0), Sense::hover());
+        let hit_r = Rect::from_min_size(r.min, vec2(54.0, 32.0));
+        let resp = ui.interact(hit_r, ui.scope_id().with("sidebar-logo-toggle"), Sense::click());
         let tip = if collapsed { "Expand sidebar" } else { "Collapse sidebar" };
         let resp = named(resp, tip).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
-        let near = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| r.expand(14.0).contains(p));
+        let near = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| hit_r.expand(14.0).contains(p));
         let lh = theme::anim_bool(ui.ctx(), resp.id.with("lh"), resp.hovered() || near, 0.14);
         if lh > 0.01 {
-            ui.painter().rect_filled(r, 8.0, theme::glass(0.10 * lh));
+            ui.painter().rect_filled(hit_r, 8.0, theme::glass(0.10 * lh));
         }
         let logo_alpha = 0.90 + 0.10 * (1.0 - t);
         let mark_cx = r.left() + (RAIL_W - 28.0) * 0.5;
@@ -265,7 +266,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         if lh > 0.02 {
             let chevron = if collapsed { icon::CHEVRON_RIGHT } else { icon::CHEVRON_LEFT };
             let x_ofs = if collapsed { 0.0 } else { -2.0 };
-            icon_at(ui, pos2(r.right() - 8.0 + x_ofs, r.center().y), chevron, 14.0, theme::with_alpha(theme::text(), lh));
+            icon_at(ui, pos2(hit_r.right() - 8.0 + x_ofs, hit_r.center().y), chevron, 14.0, theme::with_alpha(theme::text(), lh));
         }
         if resp.clicked() {
             app.sidebar_collapsed = !app.sidebar_collapsed;
@@ -288,7 +289,8 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         let target_cx = (RAIL_W - 28.0) * 0.5;
         let icon_cx = rect.left() + ICON_X + (target_cx - ICON_X) * t;
         let box_w = rect.width() + (rect.height() - rect.width()) * t;
-        let bg_rect = Rect::from_center_size(rect.center(), vec2(box_w, rect.height()));
+        let box_cx = rect.center().x + (icon_cx - rect.center().x) * t;
+        let bg_rect = Rect::from_center_size(pos2(box_cx, rect.center().y), vec2(box_w, rect.height()));
         let icon_fg = nav_bg(ui, look, bg_rect, h, s);
         let icon_col = if is_active { app_accent } else if selected { Color32::WHITE } else { icon_fg };
         glyphs::draw(ui, pos2(icon_cx, rect.center().y), size, glyph, icon_col);
@@ -328,11 +330,11 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     nav(ui, glyphs::HEART, APPLE, "Liked Songs", Page::Library(LibTab::Songs), matches!(p, Page::Library(LibTab::Songs)), liked_active, &mut go_to);
     nav(ui, glyphs::DOWNLOAD, APPLE, "Downloads", Page::Downloads, p == Page::Downloads, false, &mut go_to);
 
-    ui.add_space(8.0 * (1.0 - t) + 2.0 * t);
+    ui.add_space(8.0);
     let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().rect_filled(line, 0.0, theme::glass(0.08 * (1.0 - t)));
+    ui.painter().rect_filled(line, 0.0, theme::glass(0.08));
     let sep_y = line.center().y;
-    ui.add_space(8.0 * (1.0 - t) + 2.0 * t);
+    ui.add_space(8.0 - 2.0 * t);
 
     // Playlists that appeared since the order was last changed join it at the end, so a
     // drag can place any of them.
@@ -521,7 +523,8 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 let target_cx = (RAIL_W - 28.0) * 0.5;
                 let img_cx = rect.left() + ICON_X + (target_cx - ICON_X) * t;
                 let pl_box_w = rect.width() + (rect.height() - rect.width()) * t;
-                let pl_box = Rect::from_center_size(rect.center(), vec2(pl_box_w, rect.height()));
+                let pl_cx = rect.center().x + (img_cx - rect.center().x) * t;
+                let pl_box = Rect::from_center_size(pos2(pl_cx, rect.center().y), vec2(pl_box_w, rect.height()));
                 ui.painter().rect_filled(pl_box, 8.0, theme::glass(bg_alpha));
 
                 let drag_song_key = egui::Id::unique("song-drag-payload");
@@ -554,17 +557,28 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     paint_cover(ui, img, &c.thumbs, theme::thumb_radius(), 1.0);
                 }
 
-                // Spotify-style direct play on cover hover, or 3 animated equalizer bars when actively playing (both expanded & collapsed)
+                // Spotify-style direct play on cover hover, animated equalizer when playing, or pause glyph when paused
                 let cover_resp = ui.interact(img, resp.id.with("c_play"), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
-                if h > 0.01 {
-                    ui.painter().rect_filled(img, theme::thumb_radius(), Color32::from_black_alpha((0.40 * h * 255.0) as u8));
-                    widgets::play_pause_glyph(ui, img.center(), 8.0, Color32::WHITE, is_playing);
-                } else if is_active {
-                    let scrim = if is_playing { 0.45 } else { 0.30 };
+                let play_fade = theme::anim_bool(ui.ctx(), resp.id.with("c_play_fade"), is_playing, 0.16);
+                let active_fade = theme::anim_bool(ui.ctx(), resp.id.with("c_act_fade"), is_active, 0.16);
+                let base_scrim = (0.30 + 0.15 * play_fade) * active_fade;
+                let scrim = base_scrim.max(0.40 * h);
+                if scrim > 0.01 {
                     ui.painter().rect_filled(img, theme::thumb_radius(), Color32::from_black_alpha((scrim * 255.0) as u8));
-                    let t_now = ui.ctx().input(|i| i.time);
-                    widgets::equalizer(ui, img.shrink(10.0), t_now, is_playing, Color32::WHITE);
+                }
+                let idle_a = active_fade * (1.0 - h);
+                if idle_a > 0.01 {
+                    if play_fade > 0.01 {
+                        let t_now = ui.ctx().input(|i| i.time);
+                        widgets::equalizer(ui, img.shrink(10.0), t_now, true, theme::with_alpha(Color32::WHITE, idle_a * play_fade));
+                    }
+                    if 1.0 - play_fade > 0.01 {
+                        widgets::play_pause_glyph(ui, img.center(), 7.5, theme::with_alpha(Color32::WHITE, idle_a * (1.0 - play_fade)), true);
+                    }
+                }
+                if h > 0.01 {
+                    widgets::play_pause_glyph(ui, img.center(), 8.0, theme::with_alpha(Color32::WHITE, h), is_playing);
                 }
 
                 if a > 0.0 {
@@ -771,9 +785,11 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         }
     }
 
-    // Subtle frosted glass border separating the sidebar from main content ONLY below the horizontal separator
-    let y_min = sep_y.max(ui.max_rect().top());
-    ui.painter().vline(ui.max_rect().right(), y_min..=ui.max_rect().bottom(), egui::Stroke::new(1.0, theme::glass(0.08)));
+    // Subtle frosted glass border separating the sidebar from main content ONLY below the horizontal separator (expanded only)
+    if t < 0.99 {
+        let y_min = sep_y.max(ui.max_rect().top());
+        ui.painter().vline(ui.max_rect().right(), y_min..=ui.max_rect().bottom(), egui::Stroke::new(1.0, theme::glass(0.08 * (1.0 - t))));
+    }
 }
 
 // ------------------------------------------------------------------ top bar
