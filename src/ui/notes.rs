@@ -170,7 +170,19 @@ fn hline(ui: &mut Ui) {
 }
 
 pub fn github_link(ui: &mut Ui) {
-    ui.hyperlink_to(egui::RichText::new("Full release notes on GitHub").font(theme::regular(13.0)).color(if theme::light() { Color32::from_rgb(0, 102, 204) } else { Color32::from_rgb(62, 166, 255) }), crate::update::RELEASES);
+    let color = if theme::light() { Color32::from_rgb(0, 102, 204) } else { Color32::from_rgb(62, 166, 255) };
+    let g = widgets::galley(ui, "Full release notes on GitHub", theme::regular(13.0), color, ui.available_width());
+    let size = vec2(g.size().x, g.size().y + 3.0);
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    ui.painter().galley(rect.min, g, color);
+    if resp.hovered() {
+        let y = rect.min.y + size.y - 1.0;
+        ui.painter().line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], Stroke::new(1.0, color));
+    }
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if resp.clicked() {
+        ui.ctx().open_url(egui::OpenUrl::new_tab(crate::update::RELEASES));
+    }
 }
 
 /// What the notes dialog shows: a downloaded update (with Restart), or a version's notes.
@@ -210,7 +222,7 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
         });
         hline(ui);
         let max_h = (ctx.content_rect().height() - 330.0).clamp(160.0, 460.0);
-        egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("release-notes-scroll").max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
             egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 18, bottom: 18 }).show(ui, |ui| {
                 match &body {
                     Some(md) => show(ui, &parse(md), 14.0),
@@ -228,7 +240,7 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
         });
         hline(ui);
         egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 16, bottom: 16 }).show(ui, |ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), 34.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 if d.ready {
                     restart = widgets::pill(ui, "Restart to update", None, true).clicked();
