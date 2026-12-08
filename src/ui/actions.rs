@@ -379,6 +379,33 @@ impl App {
             }
             Action::QueueRemove(i) => self.queue.remove(i),
             Action::QueueMove(from, to) => self.queue.move_track(from, to),
+            Action::QueueInsert(idx, t) => {
+                if self.queue.tracks.is_empty() || self.queue.index.is_none() {
+                    let start = self.queue.enqueue(t);
+                    self.toast("Added to queue");
+                    if start {
+                        self.play_current();
+                    }
+                } else {
+                    let pos = idx.min(self.queue.tracks.len());
+                    self.queue.tracks.insert(pos, t);
+                    if let Some(cur) = self.queue.index
+                        && pos <= cur
+                    {
+                        self.queue.index = Some(cur + 1);
+                    }
+                    if let Some(rs) = &mut self.queue.radio_start
+                        && pos <= *rs
+                    {
+                        *rs += 1;
+                    }
+                    let is_next = self.queue.index.is_some_and(|cur| pos == cur + 1);
+                    self.toast(if is_next { "Playing next" } else { "Added to queue" });
+                    if is_next {
+                        self.prefetch_next();
+                    }
+                }
+            }
             Action::ViewQueue => {
                 if self.np_open {
                     self.np_tab = NpTab::UpNext;

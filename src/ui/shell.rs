@@ -2179,8 +2179,26 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
         area = area.scroll_bar_rect(widgets::scroll_bar_rect_above_bar(ui, app.bar_height()));
     }
     area.show(ui, |ui| {
+        let drag_song_key = egui::Id::unique("song-drag-payload");
+        let dragged_song: Option<crate::model::Track> = ui.ctx().data(|d| d.get_temp::<Option<crate::model::Track>>(drag_song_key).flatten());
+        let pointer = ui.input(|i| i.pointer.interact_pos().or(i.pointer.hover_pos()));
+        let down = ui.input(|i| i.pointer.any_down());
+        let in_queue = pointer.is_some_and(|p| ui.clip_rect().contains(p));
         if app.queue.tracks.is_empty() {
-            ui.label(egui::RichText::new("Nothing queued yet").color(theme::text_dim()));
+            if let Some(ds) = dragged_song
+                && in_queue
+            {
+                let top_y = ui.cursor().top();
+                let left = ui.max_rect().left() + 2.0;
+                let right = ui.max_rect().right() - 2.0;
+                ui.painter().rect_filled(Rect::from_min_max(pos2(left, top_y), pos2(right, top_y + 2.0)), 1.0, app.accent_color());
+                if !down {
+                    app.actions.push(Action::QueueInsert(0, ds));
+                    ui.ctx().data_mut(|d| d.insert_temp(drag_song_key, None::<crate::model::Track>));
+                }
+            } else {
+                ui.label(egui::RichText::new("Nothing queued yet").color(theme::text_dim()));
+            }
             return;
         }
         let start = app.queue.index.unwrap_or(0);
@@ -2199,6 +2217,8 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let (queue, liked, acts, has_current, by) = (&app.queue.tracks, &app.liked, &mut app.actions, app.queue.index.is_some(), &app.jam.by);
         let mut drop_bar: Option<f32> = None;
+        let mut insert_at: Option<(usize, f32)> = None;
+        let min_insert = if has_current { (start + 1).min(queue.len()) } else { start };
         widgets::visible_rows(ui, queue.len() - start, |ui, k| {
             let i = start + k;
             let t = &queue[i];
@@ -2215,6 +2235,17 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
                 ..rows.opts(liked, t, None, false)
             };
             let resp = widgets::track_row(ui, t, &o, acts);
+            if dragged_song.is_some()
+                && in_queue
+                && let Some(p) = ui.input(|inp| inp.pointer.interact_pos().or(inp.pointer.hover_pos()))
+            {
+                let after = p.y >= resp.rect.center().y;
+                let candidate = if after { i + 1 } else { i }.max(min_insert);
+                let line_y = if candidate > i { resp.rect.bottom() + 1.0 } else { resp.rect.top() - 1.0 };
+                if resp.rect.expand2(vec2(120.0, ui.spacing().item_spacing.y)).contains(p) {
+                    insert_at = Some((candidate, line_y));
+                }
+            }
             if !current && resp.drag_started() {
                 drag = Some((i, i));
                 ui.ctx().request_repaint();
@@ -2258,6 +2289,16 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
                 }
             }
         });
+        if let Some(ds) = dragged_song
+            && in_queue
+        {
+            let (idx, y) = insert_at.unwrap_or_else(|| (queue.len(), ui.cursor().top().min(ui.clip_rect().bottom() - 4.0)));
+            drop_bar = Some(y);
+            if !down {
+                acts.push(Action::QueueInsert(idx, ds));
+                ui.ctx().data_mut(|d| d.insert_temp(drag_song_key, None::<crate::model::Track>));
+            }
+        }
         if let Some(y) = drop_bar {
             let clip = ui.clip_rect();
             let y = y.clamp(clip.top(), clip.bottom() - 2.0);

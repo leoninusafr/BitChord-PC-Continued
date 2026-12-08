@@ -117,6 +117,7 @@ pub enum Action {
     QueueJump(usize),
     QueueRemove(usize),
     QueueMove(usize, usize),
+    QueueInsert(usize, Track),
     /// Open up next (the player's) or the queue drawer (the bar's).
     ViewQueue,
     Seek(f32),
@@ -2042,6 +2043,7 @@ impl eframe::App for App {
                     egui::Area::new(egui::Id::unique("song-drag-preview"))
                         .order(egui::Order::Tooltip)
                         .interactable(false)
+                        .constrain(false)
                         .fixed_pos(p + egui::vec2(14.0, 14.0))
                         .show(&ctx, |ui| {
                             egui::Frame::new()
@@ -2050,7 +2052,15 @@ impl eframe::App for App {
                                 .corner_radius(10.0)
                                 .inner_margin(egui::Margin::symmetric(10, 6))
                                 .show(ui, |ui| {
-                                    ui.label(egui::RichText::new(format!("+  {}", ds.title)).font(theme::semibold(12.5)).color(theme::text()));
+                                    ui.set_max_width(260.0);
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(format!("+  {}", ds.title))
+                                                .font(theme::semibold(12.5))
+                                                .color(theme::text()),
+                                        )
+                                        .wrap_mode(egui::TextWrapMode::Truncate),
+                                    );
                                 });
                         });
                 }
