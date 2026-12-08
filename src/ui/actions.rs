@@ -112,7 +112,6 @@ impl App {
                     return;
                 }
                 self.two_way_syncing = true;
-                self.toast("Syncing Spotify Liked Songs to BitChord…");
                 let xfer = self.transfer.clone();
                 let api = self.backend.api();
                 let bg_actions = self.bg_actions.clone();
@@ -127,8 +126,9 @@ impl App {
                 self.two_way_syncing = false;
                 match res {
                     Ok((added_ytm, _added_sp)) => {
-                        self.toast(format!("Spotify Sync complete: {added_ytm} added to YouTube Music"));
-                        self.request_liked(true);
+                        if added_ytm > 0 {
+                            self.request_liked(true);
+                        }
                         self.transfer.load_account(&self.backend);
                     }
                     Err(e) => {
@@ -144,7 +144,6 @@ impl App {
                 if let Some(hit) = cached {
                     self.play_list(vec![hit], 0);
                 } else {
-                    self.toast(format!("Spotify: Searching \"{}\"...", t.name));
                     let api = self.backend.api();
                     let cache = self.spotify_cache.clone();
                     let bg_actions = self.bg_actions.clone();
@@ -218,8 +217,6 @@ impl App {
                     self.play_pending = None;
                     self.radio_pending = false;
                     self.play_current();
-                } else {
-                    self.toast(format!("Spotify: Playing \"{}\"...", first_t.name));
                 }
 
                 self.backend.spawn(async move {
@@ -261,7 +258,6 @@ impl App {
             Action::ToggleShuffle => self.toggle_shuffle(),
             Action::PlayCollection(Target::Album(id) | Target::Playlist(id), shuffle) if self.opened(&id).is_some() => self.play_opened(id, shuffle),
             Action::PlayCollection(target, shuffle) => {
-                self.toast("Starting playback…");
                 if self.queue_source.as_ref() != Some(&target) {
                     self.queue_source = None;
                 }

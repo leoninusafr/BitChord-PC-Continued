@@ -183,28 +183,6 @@ impl Updater {
         std::thread::spawn(move || {
             let fetch = async {
                 let http = client()?;
-                let list: Vec<serde_json::Value> = http
-                    .get(format!("{ALL_RELEASES}?per_page=6"))
-                    .send()
-                    .await?
-                    .error_for_status()?
-                    .json()
-                    .await?;
-                let mut sections = Vec::new();
-                let mut found_target = false;
-                for rel in &list {
-                    let tag = rel["tag_name"].as_str().unwrap_or("").trim_start_matches('v');
-                    let body = rel["body"].as_str().unwrap_or("").trim();
-                    if tag == version {
-                        found_target = true;
-                    }
-                    if found_target && !body.is_empty() {
-                        sections.push(format!("## v{tag}\n{body}"));
-                    }
-                }
-                if !sections.is_empty() {
-                    return anyhow::Ok(Some(sections.join("\n\n")));
-                }
                 let release: serde_json::Value = http.get(format!("{BY_TAG}{version}")).send().await?.error_for_status()?.json().await?;
                 anyhow::Ok(release["body"].as_str().map(str::to_owned))
             };
