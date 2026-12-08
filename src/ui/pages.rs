@@ -1937,11 +1937,6 @@ fn spotify_sync_tab(app: &mut App, ui: &mut Ui, _now: f64) {
     let account = app.transfer.account.lock().unwrap().clone();
 
     if let Some((entry, playlist, loading)) = app.spotify_selected.clone() {
-        // Back Button
-        if pill(ui, "Back to library", Some(icon::CHEVRON_LEFT), false).clicked() {
-            app.nav_back();
-            return;
-        }
         ui.add_space(18.0);
 
         // Header Section matching collection() styling
@@ -1957,11 +1952,14 @@ fn spotify_sync_tab(app: &mut App, ui: &mut Ui, _now: f64) {
 
             ui.add_space(26.0);
             ui.vertical(|ui| {
+                ui.set_max_width(ui.available_width().min(760.0));
                 ui.label(RichText::new("PLAYLIST").font(theme::semibold(12.0)).color(theme::text_dim()));
-                ui.add_space(4.0);
-
                 ui.label(RichText::new(&entry.name).font(theme::bold(38.0)).color(theme::text()));
-                ui.add_space(4.0);
+                ui.add_space(2.0);
+
+                if !entry.owner.trim().is_empty() {
+                    ui.label(RichText::new(entry.owner.trim()).font(theme::regular(15.0)).color(theme::text_dim()));
+                }
 
                 let count_str = match playlist.as_ref() {
                     Some(p) => {
@@ -1982,10 +1980,9 @@ fn spotify_sync_tab(app: &mut App, ui: &mut Ui, _now: f64) {
                     }
                 }).unwrap_or_default();
 
-                let owner = if entry.owner.is_empty() { "Spotify".to_string() } else { entry.owner.clone() };
-                ui.label(RichText::new(format!("{owner} • {count_str}{dur_str} • Spotify Sync (Ad-free audio)")).font(theme::regular(14.0)).color(theme::text_dim()));
+                ui.label(RichText::new(format!("{count_str}{dur_str}")).font(theme::regular(13.5)).color(theme::text_faint()));
 
-                ui.add_space(16.0);
+                ui.add_space(14.0);
 
                 let filter_on = app.coll_search.as_ref().is_some_and(|(fid, _)| fid == &target_id);
                 let is_active = widgets::active_state(ui, &target) == Some(true);
@@ -2048,7 +2045,7 @@ fn spotify_sync_tab(app: &mut App, ui: &mut Ui, _now: f64) {
             ui.add_space(30.0);
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Loading songs from Spotify…").font(theme::regular(14.0)).color(theme::text_dim()));
+                ui.label(RichText::new("Loading songs…").font(theme::regular(14.0)).color(theme::text_dim()));
             });
             return;
         }
