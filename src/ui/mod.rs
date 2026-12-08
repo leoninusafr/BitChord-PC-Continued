@@ -623,6 +623,7 @@ pub struct App {
     coll_search: Option<(String, String)>,
     actions: Vec<Action>,
     pub spotify_selected: Option<(crate::transfer::spotify::Entry, Option<crate::transfer::spotify::Playlist>, bool)>,
+    pub spotify_from_other: bool,
     pub spotify_loaded_playlist: Arc<std::sync::Mutex<Option<(crate::transfer::spotify::Source, Result<crate::transfer::spotify::Playlist, String>)>>>,
     pub spotify_cache: Arc<std::sync::Mutex<std::collections::HashMap<String, Track>>>,
     pub bg_actions: Arc<std::sync::Mutex<Vec<Action>>>,
@@ -905,6 +906,7 @@ impl App {
             toast: None,
             actions: Vec::new(),
             spotify_selected: None,
+            spotify_from_other: false,
             spotify_loaded_playlist: Arc::new(Mutex::new(None)),
             spotify_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
             bg_actions: Arc::new(Mutex::new(Vec::new())),
@@ -1014,6 +1016,7 @@ impl App {
     fn go(&mut self, page: Page) {
         self.np_open = false;
         let had_spotify = self.spotify_selected.take().is_some();
+        self.spotify_from_other = false;
         if page == self.page {
             if !had_spotify {
                 // Clicking the page you're on refreshes it.
@@ -1032,9 +1035,11 @@ impl App {
     fn nav_back(&mut self) {
         if self.np_open {
             self.np_open = false;
-        } else if self.spotify_selected.take().is_some() {
-            // Returning from an inline Spotify playlist view back to Library overview
+        } else if self.spotify_selected.is_some() && !self.spotify_from_other {
+            self.spotify_selected = None;
         } else if let Some(p) = self.back.pop() {
+            self.spotify_selected = None;
+            self.spotify_from_other = false;
             self.apple_motion.clear();
             self.forward.push(std::mem::replace(&mut self.page, p));
             self.page_loaded();
@@ -1043,6 +1048,7 @@ impl App {
 
     fn nav_forward(&mut self) {
         self.spotify_selected = None;
+        self.spotify_from_other = false;
         if let Some(p) = self.forward.pop() {
             self.apple_motion.clear();
             self.back.push(std::mem::replace(&mut self.page, p));

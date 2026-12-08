@@ -168,7 +168,12 @@ impl App {
                 }
             }
             Action::OpenSpotifyPlaylist(entry) => {
-                self.page = Page::Library(super::LibTab::Playlists);
+                if self.page != Page::Library(super::LibTab::Playlists) {
+                    self.go(Page::Library(super::LibTab::Playlists));
+                    self.spotify_from_other = true;
+                } else {
+                    self.spotify_from_other = false;
+                }
                 self.spotify_selected = Some((entry.clone(), None, true));
                 let xfer = self.transfer.clone();
                 let b = self.backend.clone();

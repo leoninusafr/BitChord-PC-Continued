@@ -53,8 +53,9 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
     // Each page (each album, each search) keeps its own scroll position.
     // Stable scrollbar visibility prevents layout shifts and horizontal jitter when shelves load.
     let bar_pad = if app.fullscreen { 0.0 } else { app.bar_height() };
+    let sp_salt = app.spotify_selected.as_ref().map(|(e, _, _)| e.source.id());
     let mut area = egui::ScrollArea::vertical()
-        .id_salt(("page", &page))
+        .id_salt(("page", &page, sp_salt))
         .auto_shrink(false)
         .scroll_bar_rect(widgets::scroll_bar_rect_between(ui, 50.0, bar_pad))
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible);
@@ -591,7 +592,7 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
 
         if h > 0.0 {
             ui.painter().rect_filled(thumb_r, 6.0, Color32::from_black_alpha((180.0 * h) as u8));
-            widgets::icon_at(ui, thumb_r.center(), icon::PLAY, 14.0, Color32::WHITE);
+            widgets::play_triangle(ui, thumb_r.center(), 6.5, Color32::WHITE);
         }
 
         let tx = thumb_r.right() + 14.0;
@@ -668,7 +669,7 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
                             if ch > 0.0 {
                                 let play_circle = Rect::from_center_size(pos2(art_r.right() - 18.0, art_r.bottom() - 18.0), Vec2::splat(30.0));
                                 ui.painter().circle_filled(play_circle.center(), 15.0, super::transfer::SPOTIFY);
-                                widgets::icon_at(ui, play_circle.center(), icon::PLAY, 13.0, Color32::from_rgb(11, 11, 11));
+                                widgets::play_triangle(ui, play_circle.center(), 6.0, Color32::from_rgb(11, 11, 11));
                             }
                             let t_y = art_r.bottom() + 10.0;
                             let name_g = widgets::galley(ui, &pl.name, theme::semibold(13.0), theme::text(), c_inner.width());

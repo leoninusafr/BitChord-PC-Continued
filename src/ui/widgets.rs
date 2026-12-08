@@ -331,7 +331,11 @@ pub fn pill(ui: &mut Ui, label: &str, glyph: Option<char>, primary: bool) -> Res
     }
     let mut x = r.left() + 18.0;
     if let Some(g) = glyph {
-        icon_at(ui, pos2(x + 8.0, r.center().y), g, 17.0, fg);
+        if g == icon::PLAY || g == icon::PAUSE {
+            play_pause_glyph(ui, pos2(x + 8.0, r.center().y), 5.8, fg, g == icon::PAUSE);
+        } else {
+            icon_at(ui, pos2(x + 8.0, r.center().y), g, 17.0, fg);
+        }
         x += icon_w;
     }
     ui.painter().galley(pos2(x, r.center().y - text.size().y / 2.0), text, fg);
@@ -706,9 +710,11 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
         let p = named(p, &format!("{} {}", if playing { "Pause" } else { "Play" }, c.title)).on_hover_cursor(egui::CursorIcon::PointingHand);
         let ph = theme::anim_bool(ui.ctx(), p.id.with("h"), p.hovered(), 0.12);
         let accent = ui.ctx().data(|d| d.get_temp::<Color32>(egui::Id::unique("accent"))).unwrap_or(theme::RED);
+        let luma = 0.2126 * accent.r() as f32 + 0.7152 * accent.g() as f32 + 0.0722 * accent.b() as f32;
+        let glyph_col = if luma > 145.0 { Color32::from_gray(12) } else { Color32::WHITE };
         soft_shadow(ui, prect, 22.0, 10.0 * h, 0.40 * h);
         ui.painter().circle_filled(center, 22.0 + 2.0 * ph, accent);
-        play_pause_glyph(ui, center, 11.0, Color32::WHITE, playing);
+        play_pause_glyph(ui, center, 11.0, glyph_col, playing);
         play_hit = p.clicked();
     }
     let tcolor = theme::text();
