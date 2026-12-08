@@ -1118,7 +1118,9 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     if let Some(n) = o.number {
         let slot = Rect::from_center_size(pos2(x + 12.0, cy), vec2(24.0, 24.0));
         if o.current {
-            if o.playing {
+            if h > 0.5 {
+                play_pause_glyph(ui, slot.center(), 6.5, o.accent, o.playing);
+            } else if o.playing {
                 equalizer(ui, slot.shrink(4.0), o.time, true, o.accent);
             } else {
                 play_pause_glyph(ui, slot.center(), 6.5, o.accent, true);
@@ -1140,11 +1142,17 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
             }
         }
         if o.current {
-            ui.painter().rect_filled(img, tr, theme::shade(0.45));
-            if o.playing {
-                equalizer(ui, img.shrink(10.0), o.time, true, Color32::WHITE);
-            } else {
-                play_pause_glyph(ui, img.center(), 7.5, Color32::WHITE, true);
+            ui.painter().rect_filled(img, tr, theme::shade(0.45_f32.max(0.5 * h)));
+            let idle_a = 1.0 - h;
+            if idle_a > 0.01 {
+                if o.playing {
+                    equalizer(ui, img.shrink(10.0), o.time, true, theme::with_alpha(Color32::WHITE, idle_a));
+                } else {
+                    play_pause_glyph(ui, img.center(), 7.5, theme::with_alpha(Color32::WHITE, idle_a), true);
+                }
+            }
+            if h > 0.01 {
+                play_pause_glyph(ui, img.center(), 7.5, theme::with_alpha(Color32::WHITE, h), o.playing);
             }
         } else if h > 0.0 {
             ui.painter().rect_filled(img, tr, theme::shade(0.5 * h));
