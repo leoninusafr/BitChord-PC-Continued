@@ -52,6 +52,25 @@ impl App {
         self.discord_sent = want;
     }
 
+    fn current_scrobble(&self) -> Option<(crate::lastfm::Scrobble, Duration, Duration)> {
+        let t = self.playing_track().filter(|_| self.playing() && !self.buffering)?;
+        let pos = self.audio.status.position();
+        let dur = Duration::from_millis(self.audio.status.duration_ms.load(Ordering::Relaxed));
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+        let artist = t.artists.first().map(|a| a.name.clone()).unwrap_or_default();
+        if artist.is_empty() {
+            return None;
+        }
+        let play = crate::lastfm::Scrobble {
+            artist,
+            track: t.title.clone(),
+            album: t.album.as_ref().map(|a| a.name.clone()),
+            duration: (!dur.is_zero()).then_some(dur.as_secs() as u32),
+            timestamp: now - pos.as_secs() as i64,
+        };
+        Some((play, pos, dur))
+    }
+
     /// Tell Last.fm what's playing, and scrobble it once it has played half its length
     /// or 4 minutes (songs under 30 s don't count). Runs every frame, like Discord's.
     pub(super) fn sync_lastfm(&mut self) {
@@ -69,20 +88,7 @@ impl App {
         if self.lastfm_user.is_none() {
             return;
         }
-        let Some(t) = self.playing_track().filter(|_| self.playing() && !self.buffering) else { return };
-        let pos = self.audio.status.position();
-        let dur = Duration::from_millis(self.audio.status.duration_ms.load(Ordering::Relaxed));
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
-        let play = crate::lastfm::Scrobble {
-            artist: t.artists.first().map(|a| a.name.clone()).unwrap_or_default(),
-            track: t.title.clone(),
-            album: t.album.as_ref().map(|a| a.name.clone()),
-            duration: (!dur.is_zero()).then_some(dur.as_secs() as u32),
-            timestamp: now - pos.as_secs() as i64,
-        };
-        if play.artist.is_empty() {
-            return;
-        }
+        let Some((play, pos, dur)) = self.current_scrobble() else { return };
         let http = self.backend.http();
         if self.scrobble.is_none_or(|(g, _)| g != self.generation) {
             self.scrobble = Some((self.generation, false));
@@ -93,6 +99,73 @@ impl App {
         if dur >= Duration::from_secs(30) && pos >= (dur / 2).min(Duration::from_secs(240)) && self.scrobble.is_some_and(|(_, done)| !done) {
             self.scrobble = Some((self.generation, true));
             self.backend.spawn(async move { crate::lastfm::scrobble(&http, play).await });
+        }
+    }
+
+    pub(super) fn sync_listenbrainz(&mut self) {
+        let result = self.listenbrainz_result.lock().unwrap().take();
+        if let Some(r) = result {
+            match r {
+                Ok(name) => {
+                    self.toast(format!("Scrobbling to ListenBrainz as {name}"));
+                    self.listenbrainz_user = Some(name);
+                    self.listenbrainz_token_input.clear();
+                    self.lb_scrobble = None;
+                }
+                Err(e) => self.toast(format!("ListenBrainz sign-in failed: {e}")),
+            }
+        }
+        if self.listenbrainz_user.is_none() {
+            return;
+        }
+        let Some((play, pos, dur)) = self.current_scrobble() else { return };
+        let http = self.backend.http();
+        if self.lb_scrobble.is_none_or(|(g, _)| g != self.generation) {
+            self.lb_scrobble = Some((self.generation, false));
+            let p = play.clone();
+            self.backend.spawn(async move { crate::listenbrainz::now_playing(&http, &p).await });
+            return;
+        }
+        if dur >= Duration::from_secs(30) && pos >= (dur / 2).min(Duration::from_secs(240)) && self.lb_scrobble.is_some_and(|(_, done)| !done) {
+            self.lb_scrobble = Some((self.generation, true));
+            self.backend.spawn(async move { crate::listenbrainz::scrobble(&http, play).await });
+        }
+    }
+
+    pub(super) fn listenbrainz_sign_in(&mut self, token: String) {
+        if self.listenbrainz_busy.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let (busy, result, http, backend) = (
+            self.listenbrainz_busy.clone(),
+            self.listenbrainz_result.clone(),
+            self.backend.http(),
+            self.backend.clone(),
+        );
+        self.backend.spawn(async move {
+            let r = crate::listenbrainz::sign_in(&http, &token).await.map_err(|e| format!("{e:#}"));
+            *result.lock().unwrap() = Some(r);
+            busy.store(false, Ordering::Relaxed);
+            backend.wake();
+        });
+    }
+
+    pub(super) fn listenbrainz_sign_out(&mut self) {
+        crate::listenbrainz::sign_out();
+        self.listenbrainz_user = None;
+        self.lb_scrobble = None;
+    }
+
+    pub(super) fn sync_spotify_auto(&mut self) {
+        if !self.logged_in || self.transfer.cookie().is_none() {
+            return;
+        }
+        if self.spotify_sync_playlists || self.spotify_sync_artists {
+            self.transfer.ensure_account(&self.backend);
+        }
+        if self.spotify_two_way_sync && !self.spotify_auto_synced && !self.two_way_syncing {
+            self.spotify_auto_synced = true;
+            self.actions.push(super::Action::StartTwoWayLikedSync);
         }
     }
 

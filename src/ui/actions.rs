@@ -168,12 +168,8 @@ impl App {
                 }
             }
             Action::OpenSpotifyPlaylist(entry) => {
-                if self.page != Page::Library(super::LibTab::Playlists) {
-                    self.go(Page::Library(super::LibTab::Playlists));
-                    self.spotify_from_other = true;
-                } else {
-                    self.spotify_from_other = false;
-                }
+                let id = entry.source.id().to_owned();
+                self.spotify_entries.insert(id.clone(), entry.clone());
                 self.spotify_selected = Some((entry.clone(), None, true));
                 let xfer = self.transfer.clone();
                 let b = self.backend.clone();
@@ -182,6 +178,7 @@ impl App {
                 xfer.fetch_spotify_playlist(&b, src.clone(), move |res| {
                     *slot.lock().unwrap() = Some((src, res));
                 });
+                self.go(Page::SpotifyPlaylist(id));
             }
             Action::PlayMatchedFirst(src, hit) => {
                 self.queue_source = src;

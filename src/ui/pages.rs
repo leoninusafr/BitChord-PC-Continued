@@ -53,9 +53,8 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
     // Each page (each album, each search) keeps its own scroll position.
     // Stable scrollbar visibility prevents layout shifts and horizontal jitter when shelves load.
     let bar_pad = if app.fullscreen { 0.0 } else { app.bar_height() };
-    let sp_salt = app.spotify_selected.as_ref().map(|(e, _, _)| e.source.id());
     let mut area = egui::ScrollArea::vertical()
-        .id_salt(("page", &page, sp_salt))
+        .id_salt(("page", &page))
         .auto_shrink(false)
         .scroll_bar_rect(widgets::scroll_bar_rect_between(ui, 50.0, bar_pad))
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible);
@@ -75,6 +74,7 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
             Page::New => new(app, ui, now),
             Page::Search(q) => search(app, ui, q, now),
             Page::Album(id) | Page::Playlist(id) => collection(app, ui, id, now),
+            Page::SpotifyPlaylist(_) => spotify_sync_tab(app, ui, now),
             Page::Artist(id) => artist(app, ui, id, now),
             Page::Library(tab) => library(app, ui, *tab, now),
             Page::Downloads => downloads(app, ui, now),
@@ -1759,12 +1759,6 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                         super::shuffle(&mut t);
                         app.actions.push(Action::Play(t, 0));
                     }
-                    if app.transfer.cookie().is_some() {
-                        let label = if app.two_way_syncing { "Syncing with Spotify…" } else { "Sync with Spotify" };
-                        if pill(ui, label, Some(icon::HEART), false).clicked() && !app.two_way_syncing {
-                            app.actions.push(Action::StartTwoWayLikedSync);
-                        }
-                    }
                     select_pill(ui, &mut app.selection, &app.page);
                 });
                 ui.add_space(10.0);
@@ -1773,13 +1767,6 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 ui.label(RichText::new("No liked songs yet").font(theme::semibold(16.0)).color(theme::text_dim()));
                 ui.add_space(4.0);
                 ui.label(RichText::new("Songs you like will appear here.").font(theme::regular(13.5)).color(theme::text_faint()));
-                if app.transfer.cookie().is_some() {
-                    ui.add_space(12.0);
-                    let label = if app.two_way_syncing { "Syncing with Spotify…" } else { "Sync with Spotify" };
-                    if pill(ui, label, Some(icon::HEART), true).clicked() && !app.two_way_syncing {
-                        app.actions.push(Action::StartTwoWayLikedSync);
-                    }
-                }
             }
             list(ui, &rows, &app.liked, liked, true, plain, ListCtx { sel: &mut app.selection, page: &app.page, own: false }, &mut app.actions);
             if more {
@@ -1788,26 +1775,6 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
         }
         LibTab::Spotify => spotify_sync_tab(app, ui, now),
         _ => {
-            let loaded = app.spotify_loaded_playlist.lock().unwrap().take();
-            if let Some((src, res)) = loaded {
-                if let Some((entry, playlist, loading)) = &mut app.spotify_selected {
-                    if entry.source == src {
-                        *loading = false;
-                        match res {
-                            Ok(p) => *playlist = Some(p),
-                            Err(e) => {
-                                app.toast(format!("Error loading Spotify: {e}"));
-                            }
-                        }
-                    }
-                }
-            }
-
-            if app.spotify_selected.is_some() {
-                spotify_sync_tab(app, ui, now);
-                return;
-            }
-
             if app.library.is_none() {
                 placeholder(app, ui, now, 2, CARD);
                 return;
@@ -1938,7 +1905,7 @@ fn spotify_sync_tab(app: &mut App, ui: &mut Ui, _now: f64) {
     if let Some((entry, playlist, loading)) = app.spotify_selected.clone() {
         // Back Button
         if pill(ui, "Back to library", Some(icon::CHEVRON_LEFT), false).clicked() {
-            app.spotify_selected = None;
+            app.nav_back();
             return;
         }
         ui.add_space(18.0);
@@ -3187,6 +3154,42 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
         }
         if disconnect {
             app.lastfm_sign_out();
+        }
+        divider(ui);
+        let lb_busy = app.listenbrainz_busy.load(Ordering::Relaxed);
+        let lb_desc = match &app.listenbrainz_user {
+            Some(name) => format!("Scrobbling what you play to {name}'s ListenBrainz profile."),
+            None if lb_busy => "Validating your ListenBrainz user token…".to_owned(),
+            None => "Paste your ListenBrainz user token (from listenbrainz.org/settings).".to_owned(),
+        };
+        let (mut lb_connect, mut lb_disconnect) = (false, false);
+        setting_row(ui, "ListenBrainz", Some(&lb_desc), |ui| {
+            if app.listenbrainz_user.is_some() {
+                lb_disconnect = pill(ui, "Disconnect", None, false).clicked();
+            } else if lb_busy {
+                ui.spinner();
+            } else {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let edit = ui.add(
+                        egui::TextEdit::singleline(&mut app.listenbrainz_token_input)
+                            .hint_text("User token")
+                            .password(true)
+                            .desired_width(140.0),
+                    );
+                    let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if (pill(ui, "Connect", None, false).clicked() || enter) && !app.listenbrainz_token_input.trim().is_empty() {
+                        lb_connect = true;
+                    }
+                });
+            }
+        });
+        if lb_connect {
+            let tok = app.listenbrainz_token_input.clone();
+            app.listenbrainz_sign_in(tok);
+        }
+        if lb_disconnect {
+            app.listenbrainz_sign_out();
         }
     });
     if discord_enabled != app.discord_enabled {

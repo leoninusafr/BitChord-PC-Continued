@@ -661,7 +661,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     resp = resp.on_hover_text(&sp.name);
                 }
                 let hover = theme::anim_bool(ui.ctx(), resp.id.with("sp_h"), resp.hovered(), 0.12);
-                let is_sp_selected = app.spotify_selected.as_ref().is_some_and(|(s, _, _)| s.name == sp.name);
+                let is_sp_selected = app.page == Page::SpotifyPlaylist(sp.source.id().to_owned());
                 let accent = app.accent_color();
                 let bg_alpha = if is_sp_selected { 0.08 + 0.04 * hover } else { 0.04 * hover };
                 if bg_alpha > 0.0 {

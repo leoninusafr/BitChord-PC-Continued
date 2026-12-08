@@ -1429,17 +1429,38 @@ pub fn settings_section(app: &mut App, ui: &mut Ui) {
         super::pages::divider(ui);
         super::pages::setting_row(
             ui,
-            "Spotify → BitChord Liked Songs",
-            Some("Imports your Spotify Liked Songs into YouTube Music without duplicates. Writing likes back to Spotify is blocked by Spotify's web-player token."),
+            "Sync Liked Songs",
+            Some("Automatically keep your Spotify Liked Songs synced into YouTube Music."),
             |ui| {
-                super::pages::toggle(ui, &mut app.spotify_two_way_sync, "Spotify → BitChord Sync");
+                super::pages::toggle(ui, &mut app.spotify_two_way_sync, "Sync Liked Songs");
             },
         );
-        if app.spotify_two_way_sync {
+        super::pages::divider(ui);
+        super::pages::setting_row(
+            ui,
+            "Sync Saved Playlists",
+            Some("Automatically mirror your saved Spotify playlists in Library and the sidebar."),
+            |ui| {
+                super::pages::toggle(ui, &mut app.spotify_sync_playlists, "Sync Saved Playlists");
+            },
+        );
+        super::pages::divider(ui);
+        super::pages::setting_row(
+            ui,
+            "Sync Followed Artists",
+            Some("Keep your followed Spotify artists synced in the background."),
+            |ui| {
+                super::pages::toggle(ui, &mut app.spotify_sync_artists, "Sync Followed Artists");
+            },
+        );
+        if app.spotify_two_way_sync || app.spotify_sync_playlists || app.spotify_sync_artists {
             ui.add_space(6.0);
-            let sync_label = if app.two_way_syncing { "Syncing in background…" } else { "Sync Liked Songs from Spotify Now" };
+            let sync_label = if app.two_way_syncing { "Syncing in background…" } else { "Sync Now" };
             if pill(ui, sync_label, Some(icon::HEART), false).clicked() && !app.two_way_syncing {
-                app.actions.push(Action::StartTwoWayLikedSync);
+                app.transfer.ensure_account(&app.backend);
+                if app.spotify_two_way_sync {
+                    app.actions.push(Action::StartTwoWayLikedSync);
+                }
             }
         }
 

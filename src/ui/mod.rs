@@ -66,6 +66,7 @@ pub enum Page {
     Downloads,
     Album(String),
     Playlist(String),
+    SpotifyPlaylist(String),
     Artist(String),
     Settings,
     /// Transfer from Spotify.
@@ -335,6 +336,11 @@ pub struct App {
     lastfm_result: Arc<std::sync::Mutex<Option<Result<String, String>>>>,
     /// The play generation Last.fm last heard about, and whether it was scrobbled.
     scrobble: Option<(u64, bool)>,
+    listenbrainz_user: Option<String>,
+    listenbrainz_token_input: String,
+    listenbrainz_busy: Arc<AtomicBool>,
+    listenbrainz_result: Arc<std::sync::Mutex<Option<Result<String, String>>>>,
+    lb_scrobble: Option<(u64, bool)>,
     /// Last session's song, restored paused: Play starts it from here.
     resume_at: Option<Duration>,
     /// That song came from another device's queue, so playing it here is a new play.
@@ -535,7 +541,10 @@ pub struct App {
     pub sidebar_width: f32,
     pub followed_artists: HashSet<String>,
     pub spotify_two_way_sync: bool,
+    pub spotify_sync_playlists: bool,
+    pub spotify_sync_artists: bool,
     pub two_way_syncing: bool,
+    pub spotify_auto_synced: bool,
     pub friend_activity: Vec<crate::transfer::spotify::FriendActivity>,
     pub friend_activity_loading: bool,
     pub friend_activity_error: Option<String>,
@@ -623,7 +632,7 @@ pub struct App {
     coll_search: Option<(String, String)>,
     actions: Vec<Action>,
     pub spotify_selected: Option<(crate::transfer::spotify::Entry, Option<crate::transfer::spotify::Playlist>, bool)>,
-    pub spotify_from_other: bool,
+    pub spotify_entries: std::collections::HashMap<String, crate::transfer::spotify::Entry>,
     pub spotify_loaded_playlist: Arc<std::sync::Mutex<Option<(crate::transfer::spotify::Source, Result<crate::transfer::spotify::Playlist, String>)>>>,
     pub spotify_cache: Arc<std::sync::Mutex<std::collections::HashMap<String, Track>>>,
     pub bg_actions: Arc<std::sync::Mutex<Vec<Action>>>,
@@ -679,6 +688,7 @@ impl App {
         crate::appicon::sync_shortcuts(app_icon, backend.data_dir());
         crate::downloads::init(backend.data_dir(), &get("download_dir").unwrap_or_default());
         crate::lastfm::init(backend.data_dir());
+        crate::listenbrainz::init(backend.data_dir());
         let logged_in = backend.is_logged_in();
         // Before any request: a song started at launch (dev hooks) must see this setting.
         backend.set_high_quality(get("high_quality").is_none_or(|v| v == "1"));
@@ -712,6 +722,11 @@ impl App {
             lastfm_busy: Default::default(),
             lastfm_result: Default::default(),
             scrobble: None,
+            listenbrainz_user: crate::listenbrainz::user(),
+            listenbrainz_token_input: String::new(),
+            listenbrainz_busy: Default::default(),
+            listenbrainz_result: Default::default(),
+            lb_scrobble: None,
             resume_at: None,
             resume_counts: false,
             listened_at: 0,
@@ -879,7 +894,10 @@ impl App {
             sidebar_width: 250.0,
             followed_artists: Default::default(),
             spotify_two_way_sync: get("spotify_two_way_sync").is_some_and(|v| v == "1"),
+            spotify_sync_playlists: get("spotify_sync_playlists").is_none_or(|v| v == "1"),
+            spotify_sync_artists: get("spotify_sync_artists").is_some_and(|v| v == "1"),
             two_way_syncing: false,
+            spotify_auto_synced: false,
             friend_activity: Vec::new(),
             friend_activity_loading: false,
             friend_activity_error: None,
@@ -906,7 +924,7 @@ impl App {
             toast: None,
             actions: Vec::new(),
             spotify_selected: None,
-            spotify_from_other: false,
+            spotify_entries: Default::default(),
             spotify_loaded_playlist: Arc::new(Mutex::new(None)),
             spotify_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
             bg_actions: Arc::new(Mutex::new(Vec::new())),
@@ -1013,15 +1031,27 @@ impl App {
 
     // ---------------------------------------------------------------- navigation
 
+    fn ensure_spotify_playlist_loaded(&mut self) {
+        if let Page::SpotifyPlaylist(id) = &self.page {
+            let needs_load = self.spotify_selected.as_ref().is_none_or(|(e, _, _)| e.source.id() != id);
+            if needs_load && let Some(entry) = self.spotify_entries.get(id).cloned() {
+                self.spotify_selected = Some((entry.clone(), None, true));
+                let xfer = self.transfer.clone();
+                let b = self.backend.clone();
+                let slot = self.spotify_loaded_playlist.clone();
+                let src = entry.source.clone();
+                xfer.fetch_spotify_playlist(&b, src.clone(), move |res| {
+                    *slot.lock().unwrap() = Some((src, res));
+                });
+            }
+        }
+    }
+
     fn go(&mut self, page: Page) {
         self.np_open = false;
-        let had_spotify = self.spotify_selected.take().is_some();
-        self.spotify_from_other = false;
         if page == self.page {
-            if !had_spotify {
-                // Clicking the page you're on refreshes it.
-                self.refresh();
-            }
+            // Clicking the page you're on refreshes it.
+            self.refresh();
             return;
         }
         // Leaving a page deloads its motion clips: no decoder keeps running unseen.
@@ -1029,29 +1059,26 @@ impl App {
         let prev = std::mem::replace(&mut self.page, page);
         self.back.push(prev);
         self.forward.clear();
+        self.ensure_spotify_playlist_loaded();
         self.page_loaded();
     }
 
     fn nav_back(&mut self) {
         if self.np_open {
             self.np_open = false;
-        } else if self.spotify_selected.is_some() && !self.spotify_from_other {
-            self.spotify_selected = None;
         } else if let Some(p) = self.back.pop() {
-            self.spotify_selected = None;
-            self.spotify_from_other = false;
             self.apple_motion.clear();
             self.forward.push(std::mem::replace(&mut self.page, p));
+            self.ensure_spotify_playlist_loaded();
             self.page_loaded();
         }
     }
 
     fn nav_forward(&mut self) {
-        self.spotify_selected = None;
-        self.spotify_from_other = false;
         if let Some(p) = self.forward.pop() {
             self.apple_motion.clear();
             self.back.push(std::mem::replace(&mut self.page, p));
+            self.ensure_spotify_playlist_loaded();
             self.page_loaded();
         }
     }
@@ -1145,7 +1172,7 @@ impl App {
             Page::Library(LibTab::History) => self.history.is_some(),
             Page::Library(LibTab::Uploads) => self.uploads.is_some(),
             Page::Library(LibTab::Songs) => self.opened(LIKED_MUSIC).is_some(),
-            Page::Library(LibTab::Spotify) => true,
+            Page::Library(LibTab::Spotify) | Page::SpotifyPlaylist(_) => true,
             Page::Library(_) => self.library.is_some(),
             _ => false,
         };
@@ -1713,6 +1740,8 @@ impl eframe::App for App {
         self.window_hidden = self.tray.is_some() || ctx.input(|i| i.viewport().minimized == Some(true));
         self.sync_discord();
         self.sync_lastfm();
+        self.sync_listenbrainz();
+        self.sync_spotify_auto();
         self.sync_server_queue(ctx, now);
         self.tick_updates(ctx, now);
         let np = widgets::NowPlaying {
@@ -2108,6 +2137,8 @@ impl eframe::App for App {
         storage.set_string("eq_gains", self.eq_gains.map(|g| g.to_string()).join(","));
         storage.set_string("eq_no_clip", b(self.eq_no_clip));
         storage.set_string("spotify_two_way_sync", b(self.spotify_two_way_sync));
+        storage.set_string("spotify_sync_playlists", b(self.spotify_sync_playlists));
+        storage.set_string("spotify_sync_artists", b(self.spotify_sync_artists));
         storage.set_string("show_roman", b(self.show_roman));
         storage.set_string("show_trans", b(self.show_trans));
         storage.set_string("blocked_tracks", serde_json::to_string(&self.blocked_tracks).unwrap_or_default());

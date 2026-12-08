@@ -23,6 +23,7 @@ mod jam;
 mod innertube;
 mod jsc;
 mod lastfm;
+mod listenbrainz;
 mod login;
 mod lyrics;
 mod media;
