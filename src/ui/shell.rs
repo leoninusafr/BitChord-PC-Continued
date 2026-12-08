@@ -1974,6 +1974,9 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let r = rbtn(ui, tool_x, "queue", "Queue");
     let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.15);
     glyphs::draw(ui, r.rect.center(), r_size, glyphs::QUEUE, if queue_open { accent } else { r_ink(h) });
+    if queue_open {
+        ui.painter().circle_filled(pos2(r.rect.center().x, r.rect.bottom() + 1.0), 1.8, accent);
+    }
     if r.clicked() {
         if app.np_open {
             app.np_tab = if queue_open { NpTab::Art } else { NpTab::UpNext };
@@ -1991,6 +1994,9 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let r = rbtn(ui, tool_x, "lyrics", "Lyrics");
     let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.15);
     glyphs::draw(ui, r.rect.center(), r_size, if lyrics_on { glyphs::LYRICS } else { glyphs::LYRICS_OFF }, if lyrics_on { accent } else { r_ink(h) });
+    if lyrics_on {
+        ui.painter().circle_filled(pos2(r.rect.center().x, r.rect.bottom() + 1.0), 1.8, accent);
+    }
     if r.clicked() {
         if lyrics_on {
             app.np_open = false;
