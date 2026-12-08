@@ -1063,7 +1063,11 @@ impl App {
         // Leaving a page deloads its motion clips: no decoder keeps running unseen.
         self.apple_motion.clear();
         let prev = std::mem::replace(&mut self.page, page);
+        self.back.retain(|p| *p != prev);
         self.back.push(prev);
+        if self.back.len() > 30 {
+            self.back.remove(0);
+        }
         self.forward.clear();
         self.ensure_spotify_playlist_loaded();
         self.page_loaded();

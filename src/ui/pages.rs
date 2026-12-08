@@ -63,11 +63,13 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
     if let Some(y) = super::dev_var("YTM_SCROLL").and_then(|v| v.parse::<f32>().ok()) {
         area = area.vertical_scroll_offset(y);
     } else if ui.ctx().data_mut(|d| {
-        let v = d.get_temp::<bool>(scroll_top_id).unwrap_or(false);
-        if v {
-            d.insert_temp(scroll_top_id, false);
+        let req = d.get_temp::<Option<Page>>(scroll_top_id).flatten();
+        if req.as_ref() == Some(&page) {
+            d.insert_temp(scroll_top_id, None::<Page>);
+            true
+        } else {
+            false
         }
-        v
     }) {
         area = area.vertical_scroll_offset(0.0);
     }

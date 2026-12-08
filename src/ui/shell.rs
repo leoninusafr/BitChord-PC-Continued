@@ -311,7 +311,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             }
         }
         if resp.clicked() {
-            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("page-scroll-top-req"), true));
+            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("page-scroll-top-req"), Some(page.clone())));
             if page != Page::Home || !selected {
                 *go_to = Some(page);
             }
@@ -1086,7 +1086,7 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
         ui.painter().circle_filled(warn_dot, 4.0, Color32::from_rgb(245, 158, 11));
     }
     if resp.clicked() {
-        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("page-scroll-top-req"), true));
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("page-scroll-top-req"), Some(Page::Settings)));
         app.actions.push(Action::Go(Page::Settings));
     }
 
