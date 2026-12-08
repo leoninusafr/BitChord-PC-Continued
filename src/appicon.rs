@@ -27,9 +27,10 @@ pub static ALL: &[Variant] = &[
     Variant { id: CLASSIC, name: "BitChord", ico: include_bytes!("../assets/icon/icon.ico") },
     variant!("white", "White"),
     variant!("black", "Black"),
-    variant!("classic_round", "Red Round"),
-    variant!("black_round", "Black Round"),
     variant!("chrome", "Chrome"),
+    variant!("classic_round", "Red Round"),
+    variant!("white_round", "White Round"),
+    variant!("black_round", "Black Round"),
     variant!("chrome_round", "Chrome Round"),
 ];
 
