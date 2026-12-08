@@ -415,7 +415,23 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         }
         let bars = if t > 0.0 { egui::scroll_area::ScrollBarVisibility::AlwaysHidden } else { egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded };
         let bar_pad = if app.fullscreen { 0.0 } else { app.bar_height() };
-        egui::ScrollArea::vertical().id_salt("sidebar-pl").scroll_bar_rect(widgets::scroll_bar_rect_above_bar(ui, bar_pad)).auto_shrink(false).scroll_bar_visibility(bars).show(ui, |ui| {
+        let sb_init_id = egui::Id::unique("sidebar-pl-init-top");
+        let sb_init_top = ui.ctx().data_mut(|d| {
+            let done = d.get_temp::<bool>(sb_init_id).unwrap_or(false);
+            if !done {
+                d.insert_temp(sb_init_id, true);
+            }
+            !done
+        });
+        let mut sb_area = egui::ScrollArea::vertical()
+            .id_salt("sidebar-pl")
+            .scroll_bar_rect(widgets::scroll_bar_rect_above_bar(ui, bar_pad))
+            .auto_shrink(false)
+            .scroll_bar_visibility(bars);
+        if sb_init_top {
+            sb_area = sb_area.vertical_scroll_offset(0.0);
+        }
+        sb_area.show(ui, |ui| {
             // Last launch's list until the library arrives.
             let Some(playlists) = app.library.as_ref().map(|l| &l.playlists).or(app.sidebar_cache.as_ref()) else {
                 // The spinner animates every frame: give up on a request that never answered.
@@ -628,12 +644,20 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             }
 
             // Spotify playlists in sidebar (deduplicated against YouTube Music playlists)
+            let norm_pl_name = |s: &str| {
+                let t = s.trim();
+                t.strip_suffix(" from Spotify")
+                    .or_else(|| t.strip_suffix(" from spotify"))
+                    .unwrap_or(t)
+                    .trim()
+                    .to_ascii_lowercase()
+            };
             let spotify_sidebar: Vec<crate::transfer::spotify::Entry> = {
                 let acc = app.transfer.account.lock().unwrap();
                 if let crate::transfer::Account::SignedIn { library, .. } = &*acc {
                     library.iter()
                         .filter(|e| !matches!(e.source, crate::transfer::spotify::Source::Liked))
-                        .filter(|e| !visible.iter().any(|c| c.title.trim().eq_ignore_ascii_case(e.name.trim())))
+                        .filter(|e| !visible.iter().any(|c| norm_pl_name(&c.title) == norm_pl_name(&e.name)))
                         .cloned()
                         .collect()
                 } else {
@@ -659,30 +683,34 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 let hover = theme::anim_bool(ui.ctx(), resp.id.with("sp_h"), resp.hovered(), 0.12);
                 let is_sp_selected = app.page == Page::SpotifyPlaylist(sp.source.id().to_owned());
                 let accent = app.accent_color();
-                let bg_alpha = if is_sp_selected { 0.08 + 0.04 * hover } else { 0.04 * hover };
-                if bg_alpha > 0.0 {
-                    ui.painter().rect_filled(rect, 8.0, theme::glass(bg_alpha));
-                }
-                let art_rect = Rect::from_center_size(pos2(rect.left() + ICON_X, rect.center().y), Vec2::splat(32.0));
-                super::widgets::paint_cover(ui, art_rect, &super::transfer::spotify_thumbs(&sp.art), 6.0, 1.0);
+                let bg_alpha = if is_sp_selected { 0.08 + 0.03 * hover } else { 0.05 * hover };
+                let target_cx = (RAIL_W - 28.0) * 0.5;
+                let img_cx = rect.left() + ICON_X + (target_cx - ICON_X) * t;
+                let pl_box_w = rect.width() + (rect.height() - rect.width()) * t;
+                let pl_cx = rect.center().x + (img_cx - rect.center().x) * t;
+                let pl_box = Rect::from_center_size(pos2(pl_cx, rect.center().y), vec2(pl_box_w, rect.height()));
+                ui.painter().rect_filled(pl_box, 8.0, theme::glass(bg_alpha));
+
+                let art_rect = Rect::from_center_size(pos2(img_cx, rect.center().y), Vec2::splat(36.0));
+                super::widgets::paint_cover(ui, art_rect, &super::transfer::spotify_thumbs(&sp.art), theme::thumb_radius(), 1.0);
 
                 let cover_resp = ui.interact(art_rect, resp.id.with("sp_cover_play"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 let show_sp_play = !collapsed && hover > 0.01;
                 if show_sp_play {
-                    ui.painter().rect_filled(art_rect, 6.0, theme::shade(0.38 * hover));
-                    widgets::play_triangle(ui, art_rect.center(), 7.0, Color32::WHITE);
+                    ui.painter().rect_filled(art_rect, theme::thumb_radius(), theme::shade(0.40 * hover));
+                    widgets::play_pause_glyph(ui, art_rect.center(), 8.0, Color32::WHITE, false);
                 } else if collapsed && is_sp_selected {
-                    ui.painter().rect_stroke(art_rect.expand(1.5), 7.5, egui::Stroke::new(2.0, accent), egui::StrokeKind::Outside);
+                    ui.painter().rect_stroke(art_rect.expand(1.5), theme::thumb_radius() + 1.5, egui::Stroke::new(2.0, accent), egui::StrokeKind::Outside);
                 }
 
                 if a > 0.0 {
+                    let right_pad = 16.0;
                     let tx = art_rect.right() + 10.0;
-                    let title_w = (rect.right() - tx - 20.0).max(10.0);
-                    let title_col = if is_sp_selected { accent } else { theme::text() };
-                    let title_g = widgets::galley(ui, &sp.name, theme::semibold(13.0), title_col, title_w);
-                    ui.painter().galley(pos2(tx, rect.center().y - 12.0), title_g, title_col);
-                    let sub_g = widgets::galley(ui, "Spotify Playlist", theme::regular(11.0), theme::text_dim(), title_w);
-                    ui.painter().galley(pos2(tx, rect.center().y + 2.0), sub_g, theme::text_dim());
+                    let title_w = (rect.right() - tx - right_pad).max(10.0);
+                    let title_col = if is_sp_selected { Color32::WHITE } else { theme::text() };
+                    text_at(ui, pos2(tx, rect.top() + 7.0), &sp.name, if is_sp_selected { theme::semibold(13.5) } else { theme::regular(13.5) }, theme::with_alpha(title_col, a), title_w);
+                    let sub_txt = if sp.owner.trim().is_empty() { "Playlist" } else { sp.owner.trim() };
+                    text_at(ui, pos2(tx, rect.top() + 26.0), sub_txt, theme::regular(12.0), theme::with_alpha(theme::text_dim(), a), title_w);
                 }
 
                 if cover_resp.clicked() {

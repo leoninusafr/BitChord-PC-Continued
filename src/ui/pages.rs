@@ -837,7 +837,7 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
         if !combined_playlists.iter().any(|p| p.title.eq_ignore_ascii_case(&sp.name)) {
             combined_playlists.push(Card {
                 title: sp.name.clone(),
-                subtitle: if sp.owner.is_empty() { "Spotify Playlist".to_string() } else { format!("Spotify • {}", sp.owner) },
+                subtitle: if sp.owner.is_empty() { "Playlist".to_string() } else { sp.owner.clone() },
                 thumbs: super::transfer::spotify_thumbs(&sp.art),
                 target: Target::Playlist(format!("sp:{}", sp.source.id())),
                 round: false,
@@ -1957,12 +1957,7 @@ fn spotify_sync_tab(app: &mut App, ui: &mut Ui, _now: f64) {
 
             ui.add_space(26.0);
             ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    let badge_rect = Rect::from_min_size(ui.cursor().min, vec2(16.0, 16.0));
-                    super::transfer::badge(ui, badge_rect);
-                    ui.add_space(22.0);
-                    ui.label(RichText::new("SPOTIFY PLAYLIST").font(theme::semibold(12.0)).color(super::transfer::SPOTIFY));
-                });
+                ui.label(RichText::new("PLAYLIST").font(theme::semibold(12.0)).color(theme::text_dim()));
                 ui.add_space(4.0);
 
                 ui.label(RichText::new(&entry.name).font(theme::bold(38.0)).color(theme::text()));
