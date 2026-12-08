@@ -111,6 +111,7 @@ pub enum Action {
     Open(Target),
     PlayNext(Track),
     Enqueue(Track),
+    EnqueueSilent(Track),
     Radio(Track),
     Go(Page),
     QueueJump(usize),

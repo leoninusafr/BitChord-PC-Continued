@@ -247,7 +247,7 @@ impl App {
                             }
                         };
                         if let Some(h) = hit {
-                            bg_actions.lock().unwrap().push(Action::Enqueue(h));
+                            bg_actions.lock().unwrap().push(Action::EnqueueSilent(h));
                             b.wake();
                         }
                     }
@@ -343,6 +343,12 @@ impl App {
             Action::Enqueue(t) => {
                 let start = self.queue.enqueue(t);
                 self.toast("Added to queue");
+                if start {
+                    self.play_current();
+                }
+            }
+            Action::EnqueueSilent(t) => {
+                let start = self.queue.enqueue(t);
                 if start {
                     self.play_current();
                 }
