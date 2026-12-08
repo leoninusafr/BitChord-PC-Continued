@@ -25,15 +25,12 @@ pub const CLASSIC: &str = "classic";
 
 pub static ALL: &[Variant] = &[
     Variant { id: CLASSIC, name: "BitChord", ico: include_bytes!("../assets/icon/icon.ico") },
-    variant!("official", "Original"),
-    variant!("smilering", "Smile ring"),
-    variant!("gear", "Rust gear"),
-    variant!("wave", "Waveform"),
-    variant!("vinyl", "Record"),
-    variant!("lyrics", "Lit line"),
-    variant!("duet", "Duet"),
-    variant!("kawarp", "Warp"),
-    variant!("fluent", "Fluent"),
+    variant!("white", "White"),
+    variant!("black", "Black"),
+    variant!("classic_round", "Red Round"),
+    variant!("black_round", "Black Round"),
+    variant!("chrome", "Chrome"),
+    variant!("chrome_round", "Chrome Round"),
 ];
 
 pub fn get(id: &str) -> &'static Variant {

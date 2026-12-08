@@ -3040,30 +3040,53 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
             }
         });
         divider(ui);
-        setting_row(ui, "App icon", Some("Icon shown in the taskbar, tray, Start menu, and desktop shortcuts."), |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                for v in crate::appicon::ALL {
-                    let selected = app.app_icon == v.id;
-                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
-                    let resp = named(resp, v.name).on_hover_text(v.name).on_hover_cursor(egui::CursorIcon::PointingHand);
-                    if selected {
-                        ui.painter().rect_filled(r.expand(2.0), 8.0, theme::with_alpha(app.accent_color(), 0.25));
-                        ui.painter().rect_stroke(r.expand(2.0), 8.0, egui::Stroke::new(1.5, app.accent_color()), egui::StrokeKind::Inside);
-                    } else if resp.hovered() {
-                        ui.painter().rect_filled(r.expand(2.0), 8.0, theme::glass(0.10));
-                    }
-                    paint_app_icon(ui, v, r.shrink(2.0));
-                    if resp.clicked() && !selected {
-                        app.app_icon = v.id;
-                        crate::appicon::save(v.id, app.backend.data_dir());
-                        crate::appicon::set_window_icon(v);
-                        crate::appicon::sync_shortcuts(v.id, app.backend.data_dir());
-                        app.tray = None;
-                    }
+        let w = ui.available_width();
+        let icons_w = crate::appicon::ALL.len() as f32 * 38.0 - 6.0;
+        let single_row = w >= icons_w + 250.0;
+        let text_w = if single_row { (w - icons_w - 24.0).max(160.0) } else { w };
+        let title_g = widgets::galley(ui, "App icon", theme::semibold(14.5), theme::text(), text_w);
+        let desc_g = widgets::galley_wrapped(ui, "Icon shown in the taskbar, tray, Start menu, and desktop shortcuts.", theme::regular(12.5), theme::text_dim(), text_w, 3);
+        let text_h = title_g.size().y + desc_g.size().y + 3.0;
+        let mut draw_icons = |ui: &mut Ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for v in crate::appicon::ALL {
+                let selected = app.app_icon == v.id;
+                let (r, resp) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
+                let resp = named(resp, v.name).on_hover_text(v.name).on_hover_cursor(egui::CursorIcon::PointingHand);
+                if selected {
+                    ui.painter().rect_filled(r.expand(2.0), 8.0, theme::with_alpha(app.accent_color(), 0.25));
+                    ui.painter().rect_stroke(r.expand(2.0), 8.0, egui::Stroke::new(1.5, app.accent_color()), egui::StrokeKind::Inside);
+                } else if resp.hovered() {
+                    ui.painter().rect_filled(r.expand(2.0), 8.0, theme::glass(0.10));
                 }
-            });
-        });
+                paint_app_icon(ui, v, r.shrink(2.0));
+                if resp.clicked() && !selected {
+                    app.app_icon = v.id;
+                    crate::appicon::save(v.id, app.backend.data_dir());
+                    crate::appicon::set_window_icon(v);
+                    crate::appicon::sync_shortcuts(v.id, app.backend.data_dir());
+                    app.tray = None;
+                }
+            }
+        };
+        if single_row {
+            let h = (text_h + 26.0).max(58.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+            let top = rect.center().y - text_h / 2.0;
+            ui.painter().galley(pos2(rect.left(), top), title_g.clone(), theme::text());
+            ui.painter().galley(pos2(rect.left(), top + title_g.size().y + 3.0), desc_g, theme::text_dim());
+            let ctl = Rect::from_min_max(pos2(rect.right() - icons_w - 4.0, rect.top()), rect.max);
+            let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ctl).layout(egui::Layout::left_to_right(egui::Align::Center)));
+            draw_icons(&mut cui);
+        } else {
+            ui.add_space(10.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(w, text_h), Sense::hover());
+            ui.painter().galley(rect.min, title_g.clone(), theme::text());
+            ui.painter().galley(pos2(rect.left(), rect.top() + title_g.size().y + 3.0), desc_g, theme::text_dim());
+            ui.add_space(10.0);
+            ui.horizontal_wrapped(draw_icons);
+            ui.add_space(10.0);
+        }
         divider(ui);
         let hidden = app.hidden_playlists.len();
         let desc = match hidden {
