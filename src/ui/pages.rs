@@ -2155,7 +2155,7 @@ fn spotify_sync_tab(app: &mut App, ui: &mut Ui, _now: f64) {
                             });
                         }
                         ui.add_space(8.0);
-                        let sync_label = if app.two_way_syncing { "Syncing…" } else { "2-Way Sync" };
+                        let sync_label = if app.two_way_syncing { "Syncing…" } else { "Sync to BitChord" };
                         if pill(ui, sync_label, Some(icon::ROTATE_CW), false).clicked() && !app.two_way_syncing {
                             app.actions.push(Action::StartTwoWayLikedSync);
                         }

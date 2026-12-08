@@ -313,7 +313,11 @@ impl Updater {
         };
         let tag = release["tag_name"].as_str().unwrap_or_default();
         if let Some(body) = release["body"].as_str() {
-            self.notes.lock().unwrap().insert(tag.trim_start_matches('v').to_owned(), Some(body.to_owned()));
+            let key = tag.trim_start_matches('v').to_owned();
+            let mut notes = self.notes.lock().unwrap();
+            if !notes.get(&key).is_some_and(|v| v.is_some()) {
+                notes.insert(key, Some(body.to_owned()));
+            }
         }
         let current = current_version();
         if !newer(tag, &current) {

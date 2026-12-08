@@ -1123,7 +1123,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
             } else if o.playing {
                 equalizer(ui, slot.shrink(4.0), o.time, true, o.accent);
             } else {
-                play_pause_glyph(ui, slot.center(), 6.5, o.accent, true);
+                play_pause_glyph(ui, slot.center(), 6.5, o.accent, false);
             }
         } else if h > 0.5 {
             play_triangle(ui, slot.center(), 6.0, theme::text());
@@ -1148,7 +1148,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
                 if o.playing {
                     equalizer(ui, img.shrink(10.0), o.time, true, theme::with_alpha(Color32::WHITE, idle_a));
                 } else {
-                    play_pause_glyph(ui, img.center(), 7.5, theme::with_alpha(Color32::WHITE, idle_a), true);
+                    play_pause_glyph(ui, img.center(), 7.5, theme::with_alpha(Color32::WHITE, idle_a), false);
                 }
             }
             if h > 0.01 {

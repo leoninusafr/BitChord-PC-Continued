@@ -222,13 +222,12 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
         });
         hline(ui);
         let max_h = (ctx.content_rect().height() - 330.0).clamp(160.0, 460.0);
-        let body_h = if body.is_some() { max_h } else { 96.0 };
-        ui.allocate_ui(vec2(w, body_h), |ui| {
+        ui.scope(|ui| {
             ui.spacing_mut().scroll.floating = false;
             egui::ScrollArea::vertical()
                 .id_salt("release-notes-scroll")
-                .max_height(body_h)
-                .auto_shrink([false, false])
+                .max_height(max_h)
+                .auto_shrink([false, true])
                 .show(ui, |ui| {
                     egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 18, bottom: 18 }).show(ui, |ui| {
                         match &body {

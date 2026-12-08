@@ -575,7 +575,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                         widgets::equalizer(ui, img.shrink(10.0), t_now, true, theme::with_alpha(Color32::WHITE, idle_a * play_fade));
                     }
                     if 1.0 - play_fade > 0.01 {
-                        widgets::play_pause_glyph(ui, img.center(), 7.5, theme::with_alpha(Color32::WHITE, idle_a * (1.0 - play_fade)), true);
+                        widgets::play_pause_glyph(ui, img.center(), 7.5, theme::with_alpha(Color32::WHITE, idle_a * (1.0 - play_fade)), false);
                     }
                 }
                 if hover_play > 0.01 {

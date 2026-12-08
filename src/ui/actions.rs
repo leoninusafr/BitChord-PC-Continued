@@ -100,7 +100,7 @@ impl App {
             }
             Action::StartTwoWayLikedSync => {
                 if self.two_way_syncing {
-                    self.toast("2-Way Sync is already running in background...");
+                    self.toast("Spotify Sync is already running in background...");
                     return;
                 }
                 if !self.logged_in {
@@ -112,7 +112,7 @@ impl App {
                     return;
                 }
                 self.two_way_syncing = true;
-                self.toast("Starting 2-Way Liked Songs Sync...");
+                self.toast("Syncing Spotify Liked Songs to BitChord…");
                 let xfer = self.transfer.clone();
                 let api = self.backend.api();
                 let bg_actions = self.bg_actions.clone();
@@ -126,13 +126,13 @@ impl App {
             Action::TwoWayLikedSyncFinished(res) => {
                 self.two_way_syncing = false;
                 match res {
-                    Ok((added_ytm, added_sp)) => {
-                        self.toast(format!("2-Way Sync complete: {added_ytm} added to YouTube Music, {added_sp} added to Spotify!"));
+                    Ok((added_ytm, _added_sp)) => {
+                        self.toast(format!("Spotify Sync complete: {added_ytm} added to YouTube Music"));
                         self.request_liked(true);
                         self.transfer.load_account(&self.backend);
                     }
                     Err(e) => {
-                        self.toast(format!("2-Way Sync failed: {e}"));
+                        self.toast(format!("Spotify Sync failed: {e}"));
                     }
                 }
             }
