@@ -110,6 +110,7 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
 /// What every song row needs from the app, gathered once per frame.
 pub(super) struct Rows {
     current: Option<String>,
+    current_sp_keys: HashSet<String>,
     playing: bool,
     accent: Color32,
     now: f64,
@@ -117,8 +118,20 @@ pub(super) struct Rows {
 
 impl Rows {
     pub(super) fn new(app: &App, now: f64) -> Self {
+        let current = app.current_id().map(str::to_owned);
+        let mut current_sp_keys = HashSet::new();
+        if let Some(cur_id) = &current
+            && let Ok(cache) = app.spotify_cache.lock()
+        {
+            for (k, tr) in cache.iter() {
+                if tr.id == *cur_id {
+                    current_sp_keys.insert(k.clone());
+                }
+            }
+        }
         Self {
-            current: app.current_id().map(str::to_owned),
+            current,
+            current_sp_keys,
             playing: app.audio.status.playing.load(Ordering::Relaxed),
             accent: app.accent_color(),
             now,
@@ -126,10 +139,14 @@ impl Rows {
     }
 
     pub(super) fn opts(&self, liked: &HashSet<String>, t: &Track, number: Option<usize>, show_album: bool) -> RowOpts {
+        let is_cur = self.current.as_deref() == Some(t.id.as_str())
+            || (t.id.starts_with("sp:")
+                && !self.current_sp_keys.is_empty()
+                && self.current_sp_keys.contains(&format!("{} - {}", t.title.to_lowercase(), t.artist_line().to_lowercase())));
         RowOpts {
             number,
             show_album,
-            current: self.current.as_deref() == Some(t.id.as_str()),
+            current: is_cur,
             playing: self.playing,
             accent: self.accent,
             time: self.now,
@@ -1642,7 +1659,7 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
 // ------------------------------------------------------------------ library
 
 fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
-    page_title(ui, "Library");
+    page_title(ui, if tab == LibTab::Songs { "Liked songs" } else { "Library" });
     if !app.logged_in && tab != LibTab::Spotify {
         ui.add_space(10.0);
         ui.label(RichText::new("Sign in to see your playlists, liked songs and history.").color(theme::text_dim()));
@@ -1652,37 +1669,38 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
         }
         return;
     }
-    ui.add_space(12.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(10.0, 8.0);
-        for (t, label) in [
-            (LibTab::Playlists, "Playlists"),
-            (LibTab::Songs, "Liked songs"),
-            (LibTab::Albums, "Albums"),
-            (LibTab::Artists, "Artists"),
-            (LibTab::History, "History"),
-            (LibTab::Uploads, "Uploads"),
-        ] {
-            if chip(ui, label, tab == t).clicked() {
-                // Tabs swap in place (no history entry); the current one refreshes.
-                if tab == t {
-                    app.refresh();
-                } else {
-                    app.page = Page::Library(t);
-                    app.page_loaded();
+    if tab != LibTab::Songs {
+        ui.add_space(12.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(10.0, 8.0);
+            for (t, label) in [
+                (LibTab::Playlists, "Playlists"),
+                (LibTab::Albums, "Albums"),
+                (LibTab::Artists, "Artists"),
+                (LibTab::History, "History"),
+                (LibTab::Uploads, "Uploads"),
+            ] {
+                if chip(ui, label, tab == t).clicked() {
+                    // Tabs swap in place (no history entry); the current one refreshes.
+                    if tab == t {
+                        app.refresh();
+                    } else {
+                        app.page = Page::Library(t);
+                        app.page_loaded();
+                    }
                 }
             }
-        }
-        if ui.available_width() >= 150.0 {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if pill(ui, "New playlist", Some(icon::LIST_PLUS), false).clicked() {
-                    app.actions.push(Action::NewPlaylist(Vec::new()));
-                }
-            });
-        } else if pill(ui, "New playlist", Some(icon::LIST_PLUS), false).clicked() {
-            app.actions.push(Action::NewPlaylist(Vec::new()));
-        }
-    });
+            if ui.available_width() >= 150.0 {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if pill(ui, "New playlist", Some(icon::LIST_PLUS), false).clicked() {
+                        app.actions.push(Action::NewPlaylist(Vec::new()));
+                    }
+                });
+            } else if pill(ui, "New playlist", Some(icon::LIST_PLUS), false).clicked() {
+                app.actions.push(Action::NewPlaylist(Vec::new()));
+            }
+        });
+    }
     ui.add_space(12.0);
     let grid = card_grid;
     let rows = Rows::new(app, now);
@@ -1741,7 +1759,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                         app.actions.push(Action::Play(t, 0));
                     }
                     if app.transfer.cookie().is_some() {
-                        let label = if app.two_way_syncing { "Syncing from Spotify…" } else { "Sync from Spotify" };
+                        let label = if app.two_way_syncing { "Syncing with Spotify…" } else { "Sync with Spotify" };
                         if pill(ui, label, Some(icon::HEART), false).clicked() && !app.two_way_syncing {
                             app.actions.push(Action::StartTwoWayLikedSync);
                         }
@@ -1756,7 +1774,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 ui.label(RichText::new("Songs you like will appear here.").font(theme::regular(13.5)).color(theme::text_faint()));
                 if app.transfer.cookie().is_some() {
                     ui.add_space(12.0);
-                    let label = if app.two_way_syncing { "Syncing from Spotify…" } else { "Import Liked Songs from Spotify" };
+                    let label = if app.two_way_syncing { "Syncing with Spotify…" } else { "Sync with Spotify" };
                     if pill(ui, label, Some(icon::HEART), true).clicked() && !app.two_way_syncing {
                         app.actions.push(Action::StartTwoWayLikedSync);
                     }

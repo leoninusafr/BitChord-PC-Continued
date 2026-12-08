@@ -166,6 +166,8 @@ pub enum Action {
     PlaySpotify(crate::transfer::spotify::Track),
     /// Play a Spotify playlist starting at an index, matching tracks on the fly.
     PlaySpotifyPlaylist(Vec<crate::transfer::spotify::Track>, usize),
+    /// Start playback of the first matched track from a collection without triggering single-track radio.
+    PlayMatchedFirst(Option<Target>, Track),
     /// Spotify search results loaded in background.
     SpotifySearchResults {
         query: String,
@@ -1011,9 +1013,12 @@ impl App {
 
     fn go(&mut self, page: Page) {
         self.np_open = false;
+        let had_spotify = self.spotify_selected.take().is_some();
         if page == self.page {
-            // Clicking the page you're on refreshes it.
-            self.refresh();
+            if !had_spotify {
+                // Clicking the page you're on refreshes it.
+                self.refresh();
+            }
             return;
         }
         // Leaving a page deloads its motion clips: no decoder keeps running unseen.
@@ -1027,6 +1032,8 @@ impl App {
     fn nav_back(&mut self) {
         if self.np_open {
             self.np_open = false;
+        } else if self.spotify_selected.take().is_some() {
+            // Returning from an inline Spotify playlist view back to Library overview
         } else if let Some(p) = self.back.pop() {
             self.apple_motion.clear();
             self.forward.push(std::mem::replace(&mut self.page, p));
@@ -1035,6 +1042,7 @@ impl App {
     }
 
     fn nav_forward(&mut self) {
+        self.spotify_selected = None;
         if let Some(p) = self.forward.pop() {
             self.apple_motion.clear();
             self.back.push(std::mem::replace(&mut self.page, p));

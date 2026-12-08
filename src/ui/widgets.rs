@@ -1112,7 +1112,11 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     if let Some(n) = o.number {
         let slot = Rect::from_center_size(pos2(x + 12.0, cy), vec2(24.0, 24.0));
         if o.current {
-            equalizer(ui, slot.shrink(4.0), o.time, o.playing, o.accent);
+            if o.playing {
+                equalizer(ui, slot.shrink(4.0), o.time, true, o.accent);
+            } else {
+                play_pause_glyph(ui, slot.center(), 6.5, o.accent, true);
+            }
         } else if h > 0.5 {
             play_triangle(ui, slot.center(), 6.0, theme::text());
         } else {
@@ -1131,7 +1135,11 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
         }
         if o.current {
             ui.painter().rect_filled(img, tr, theme::shade(0.45));
-            equalizer(ui, img.shrink(10.0), o.time, o.playing, Color32::WHITE);
+            if o.playing {
+                equalizer(ui, img.shrink(10.0), o.time, true, Color32::WHITE);
+            } else {
+                play_pause_glyph(ui, img.center(), 7.5, Color32::WHITE, true);
+            }
         } else if h > 0.0 {
             ui.painter().rect_filled(img, tr, theme::shade(0.5 * h));
             play_triangle(ui, img.center(), 7.0, theme::with_alpha(Color32::WHITE, h));
