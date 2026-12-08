@@ -365,12 +365,6 @@ impl App {
                     self.play_current();
                 }
             }
-            Action::EnqueueSilent(t) => {
-                let start = self.queue.enqueue(t);
-                if start {
-                    self.play_current();
-                }
-            }
             Action::Go(p) => self.go(p),
             Action::QueueJump(i) => {
                 self.play_pending = None;
