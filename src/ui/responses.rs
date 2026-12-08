@@ -249,6 +249,8 @@ impl App {
             Resp::Collection { load, c, more } => self.collection_in(load, c, more),
             Resp::CollectionMore { id, load, tracks, set_ids, more } => self.collection_more(id, load, tracks, set_ids, more),
             Resp::Artist(a) => {
+                self.artist_waiting.remove(&a.id);
+                self.artist_cache.insert(a.id.clone(), a.clone());
                 // A slow answer for an artist left meanwhile doesn't replace the one on screen.
                 if matches!(&self.page, Page::Artist(id) if *id != a.id) {
                     return;

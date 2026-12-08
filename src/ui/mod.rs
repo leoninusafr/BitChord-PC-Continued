@@ -448,6 +448,10 @@ pub struct App {
     // visuals
     art_key: Option<String>,
     art_changed: f64,
+    /// Cached artist pages keyed by channel id (instant revisit + "About the artist" card).
+    artist_cache: std::collections::HashMap<String, ArtistPage>,
+    /// Artist summary requests already in flight.
+    artist_waiting: std::collections::HashSet<String>,
     /// Apple's page for each artist visited (their display name and hero clips).
     apple_artists: std::collections::HashMap<String, Option<crate::apple::Artwork>>,
     /// Motion sleeve master playlist per release key (`None`: Apple has none).
@@ -837,6 +841,8 @@ impl App {
             radio_pending: false,
             seek_drag: None,
             art_key: None,
+            artist_cache: Default::default(),
+            artist_waiting: Default::default(),
             apple_artists: Default::default(),
             apple_covers: Default::default(),
             apple_missed: Default::default(),
@@ -1177,7 +1183,12 @@ impl App {
                 self.visit_list(id, matches!(self.page, Page::Album(_)));
                 None
             }
-            Page::Artist(id) => Some(Req::Artist(id.clone())),
+            Page::Artist(id) => {
+                if let Some(cached) = self.artist_cache.get(id) {
+                    self.artist = Some(cached.clone());
+                }
+                Some(Req::Artist(id.clone()))
+            }
             Page::Library(LibTab::History) if self.logged_in => Some(Req::History),
             Page::Library(LibTab::Uploads) if self.logged_in => Some(Req::Uploads),
             Page::Library(LibTab::Songs) => {
@@ -1195,7 +1206,7 @@ impl App {
             Page::Home => self.home.is_some(),
             Page::New => self.explore.is_some(),
             Page::Album(id) | Page::Playlist(id) => self.opened(id).is_some(),
-            Page::Artist(id) => self.artist.as_ref().is_some_and(|a| &a.id == id),
+            Page::Artist(id) => self.artist.as_ref().is_some_and(|a| &a.id == id) || self.artist_cache.contains_key(id),
             Page::Library(LibTab::History) => self.history.is_some(),
             Page::Library(LibTab::Uploads) => self.uploads.is_some(),
             Page::Library(LibTab::Songs) => self.opened(LIKED_MUSIC).is_some(),

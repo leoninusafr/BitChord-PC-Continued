@@ -210,8 +210,29 @@ fn details_content(app: &mut App, ui: &mut Ui) {
             // 3. "About the artist" Card: clean, balanced & symmetrical (Spotify Desktop parity)
             let artist_name = t.artists.first().map(|a| a.name.as_str()).unwrap_or("Artist");
             let artist_id = t.artists.first().and_then(|a| a.id.clone());
+            let artist_info = artist_id
+                .as_deref()
+                .and_then(|id| app.artist_cache.get(id).or_else(|| app.artist.as_ref().filter(|a| a.id == id)))
+                .cloned();
+            if artist_info.is_none()
+                && let Some(aid) = artist_id.as_deref()
+                && app.artist_waiting.insert(aid.to_owned())
+            {
+                app.backend.request(crate::backend::Req::ArtistSummary(aid.to_owned()));
+            }
+            let subs_text = artist_info
+                .as_ref()
+                .and_then(|a| a.subscribers)
+                .map(|s| format!("{} subscribers", crate::backend::compact(s)));
+            let desc_galley = artist_info
+                .as_ref()
+                .and_then(|a| a.description.as_deref())
+                .map(str::trim)
+                .filter(|d| !d.is_empty())
+                .map(|d| super::widgets::galley_wrapped(ui, d, theme::regular(12.0), theme::text_dim(), (width - 24.0).max(60.0), 3));
+            let desc_h = desc_galley.as_ref().map_or(0.0, |g| g.size().y + 10.0);
 
-            let card_h = 76.0;
+            let card_h = 84.0 + desc_h;
             let (card_rect, card_resp) = ui.allocate_exact_size(vec2(width, card_h), Sense::click());
             let ch = theme::anim_bool(ui.ctx(), card_resp.id.with("ch"), card_resp.hovered(), 0.15);
             ui.painter().rect_filled(card_rect, 10.0, theme::panel(0.48 + 0.12 * ch));
@@ -226,12 +247,23 @@ fn details_content(app: &mut App, ui: &mut Ui) {
                 theme::text_faint(),
             );
 
+            let header_y = inner.top() + 20.0;
+            let avatar_size = 38.0;
+            let avatar_rect = Rect::from_min_size(pos2(inner.left(), header_y), Vec2::splat(avatar_size));
+            if let Some(a) = artist_info.as_ref().filter(|a| !a.banner.is_empty()) {
+                super::widgets::paint_cover(ui, avatar_rect, &a.banner, avatar_size / 2.0, 1.0);
+            } else {
+                ui.painter().circle_filled(avatar_rect.center(), avatar_size / 2.0, theme::glass(0.16));
+                let initial = artist_name.chars().next().unwrap_or('?');
+                ui.painter().text(avatar_rect.center(), Align2::CENTER_CENTER, initial, theme::bold(15.0), Color32::WHITE);
+            }
+
             // Follow button on the right
             let is_following = app.followed_artists.contains(artist_name);
             let btn_w = if is_following { 84.0 } else { 72.0 };
             let btn_size = vec2(btn_w, 28.0);
             let btn_rect = Rect::from_min_size(
-                pos2(inner.right() - btn_w, inner.bottom() - 28.0),
+                pos2(inner.right() - btn_w, avatar_rect.center().y - 14.0),
                 btn_size,
             );
             let bresp = ui.interact(btn_rect, ui.scope_id().with("details-follow-btn"), Sense::click())
@@ -259,24 +291,34 @@ fn details_content(app: &mut App, ui: &mut Ui) {
                 );
             }
 
-            // Artist avatar (32px circular) + Name
-            let avatar_size = 32.0;
-            let avatar_rect = Rect::from_min_size(
-                pos2(inner.left(), inner.bottom() - 30.0),
-                Vec2::splat(avatar_size),
-            );
-            ui.painter().circle_filled(avatar_rect.center(), avatar_size / 2.0, theme::glass(0.16));
-            let initial = artist_name.chars().next().unwrap_or('?');
-            ui.painter().text(avatar_rect.center(), Align2::CENTER_CENTER, initial, theme::bold(14.0), Color32::WHITE);
-
             let name_x = avatar_rect.right() + 10.0;
             let max_name_w = (btn_rect.left() - name_x - 8.0).max(10.0);
             let name_g = super::widgets::galley(ui, artist_name, theme::bold(15.0), theme::text(), max_name_w);
-            let name_r = Rect::from_min_size(pos2(name_x, avatar_rect.center().y - name_g.size().y / 2.0), name_g.size());
+            let name_y = if subs_text.is_some() {
+                avatar_rect.top() + 1.0
+            } else {
+                avatar_rect.center().y - name_g.size().y / 2.0
+            };
+            let name_r = Rect::from_min_size(pos2(name_x, name_y), name_g.size());
             let an_resp = ui.interact(name_r, ui.scope_id().with("about-artist-name"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             let anh = theme::anim_bool(ui.ctx(), an_resp.id.with("anh"), an_resp.hovered() || card_resp.hovered(), 0.12);
+            let name_hover = theme::anim_bool(ui.ctx(), an_resp.id.with("nh"), an_resp.hovered(), 0.12);
             let an_color = theme::lerp_color(theme::text(), Color32::WHITE, anh);
             ui.painter().galley(name_r.left_top(), name_g, an_color);
+            if name_hover > 0.01 {
+                let uy = name_r.bottom() + 0.5;
+                ui.painter().line_segment(
+                    [pos2(name_r.left(), uy), pos2(name_r.right(), uy)],
+                    egui::Stroke::new(1.0, theme::with_alpha(an_color, name_hover)),
+                );
+            }
+            if let Some(subs) = &subs_text {
+                let subs_g = super::widgets::galley(ui, subs, theme::regular(11.5), theme::text_dim(), max_name_w);
+                ui.painter().galley(pos2(name_x, name_r.bottom() + 2.0), subs_g, theme::text_dim());
+            }
+            if let Some(dg) = desc_galley {
+                ui.painter().galley(pos2(inner.left(), avatar_rect.bottom() + 10.0), dg, theme::text_dim());
+            }
 
             if bresp.clicked() {
                 if is_following {

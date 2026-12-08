@@ -32,6 +32,8 @@ pub enum Req {
     /// `load` comes back with the album, so an older answer can't replace a newer one.
     Album { id: String, load: u64 },
     Artist(String),
+    /// Lightweight background artist fetch (for Now Playing "About the artist" + warm cache).
+    ArtistSummary(String),
     /// `stream`: send the first page as soon as it's in and the rest as they come,
     /// rather than all of it at the end.
     Playlist { id: String, load: u64, stream: bool },
@@ -111,7 +113,7 @@ impl Req {
             Req::Suggest { .. } => "Suggest",
             Req::ForgetSearch(_) => "Removing the search",
             Req::Album { .. } => "Loading album",
-            Req::Artist(_) => "Loading artist",
+            Req::Artist(_) | Req::ArtistSummary(_) => "Loading artist",
             Req::Playlist { .. } => "Loading playlist",
             Req::Library => "Loading library",
             Req::History => "Loading history",
@@ -151,7 +153,7 @@ impl Req {
 
     /// Background requests fail quietly (logged, no toast).
     fn quiet(&self) -> bool {
-        matches!(self, Req::Suggest { .. } | Req::Account | Req::Channels | Req::ServerQueue | Req::Art { .. } | Req::AppleArtist { .. } | Req::AppleCover { .. } | Req::ArtistSignature { .. } | Req::RecommendPlaylist { .. } | Req::Prefetch { .. } | Req::HomeMore(_) | Req::Lyrics(_) | Req::Segments { .. } | Req::LyricsExtras { .. })
+        matches!(self, Req::Suggest { .. } | Req::Account | Req::Channels | Req::ServerQueue | Req::Art { .. } | Req::AppleArtist { .. } | Req::AppleCover { .. } | Req::ArtistSignature { .. } | Req::ArtistSummary(_) | Req::RecommendPlaylist { .. } | Req::Prefetch { .. } | Req::HomeMore(_) | Req::Lyrics(_) | Req::Segments { .. } | Req::LyricsExtras { .. })
     }
 }
 
@@ -215,6 +217,7 @@ impl Collection {
     }
 }
 
+#[derive(Clone)]
 pub struct ArtistPage {
     pub id: String,
     pub name: String,
@@ -765,6 +768,7 @@ impl Backend {
                 Req::Playlist { id, load, stream: false } => Resp::Collection { load, c: ytm::playlist(api, &id, me, None).await?, more: false },
                 Req::Playlist { id, load, stream: true } => self.stream_playlist(id, load, me).await?,
                 Req::Artist(id) => self.artist(&id).await?,
+                Req::ArtistSummary(id) => Resp::Artist(ytm::artist(api, &id).await?),
                 Req::Library => self.library().await?,
                 Req::History => Resp::History(ytm::history(api).await?),
                 Req::Uploads => Resp::Uploads(ytm::uploads(api).await?),
@@ -1047,12 +1051,10 @@ impl Backend {
         }))
     }
 
-    /// Load artist page and enrich top songs with full top playlist and soundtrack/compilation
-    /// tracks (e.g. Heartbeat on Manhunter OST) while keeping YouTube Music's ranked top songs first.
-    async fn artist_page(&self, id: &str) -> anyhow::Result<ArtistPage> {
+    /// Enrich artist top songs with full top playlist and soundtrack/compilation tracks
+    /// in the background so opening an artist page never blocks on extra network round-trips.
+    async fn enrich_artist_top(&self, mut page: ArtistPage, me: bool) -> ArtistPage {
         let api = &*self.api;
-        let me = api.account().is_some();
-        let mut page = ytm::artist(api, id).await?;
         let top_pl_id = page.top_playlist.clone();
 
         let (full_top, searched) = tokio::join!(
@@ -1095,11 +1097,28 @@ impl Backend {
                 }
             }
         }
-        Ok(page)
+        page
+    }
+
+    async fn artist_page(&self, id: &str) -> anyhow::Result<ArtistPage> {
+        let api = &*self.api;
+        let me = api.account().is_some();
+        let page = ytm::artist(api, id).await?;
+        Ok(self.enrich_artist_top(page, me).await)
     }
 
     async fn artist(&self, id: &str) -> anyhow::Result<Resp> {
-        Ok(Resp::Artist(self.artist_page(id).await?))
+        let api = &*self.api;
+        let me = api.account().is_some();
+        let page = ytm::artist(api, id).await?;
+        let this = self.clone();
+        let seed = page.clone();
+        self.rt.spawn(async move {
+            let enriched = this.enrich_artist_top(seed, me).await;
+            let _ = this.tx.send(Resp::Artist(enriched));
+            this.wake();
+        });
+        Ok(Resp::Artist(page))
     }
 
     /// Saved playlists and albums.
