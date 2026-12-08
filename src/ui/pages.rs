@@ -1001,6 +1001,26 @@ fn recent_searches(ui: &mut Ui, app: &mut App) {
                     ui.painter().rect_filled(art, radius, theme::glass(0.1));
                 }
             }
+            let is_song = matches!(&r.target, Some(Target::Song(_)));
+            let current = matches!(&r.target, Some(Target::Song(t)) if app.current_id() == Some(t.id.as_str()));
+            let playing = current && (app.playing() || app.buffering);
+            if current {
+                ui.painter().rect_filled(art, radius, theme::shade(0.45_f32.max(0.5 * h)));
+                let idle_a = 1.0 - h;
+                if idle_a > 0.01 {
+                    if playing {
+                        widgets::equalizer(ui, art.shrink(12.0), ui.input(|i| i.time), true, theme::with_alpha(Color32::WHITE, idle_a));
+                    } else {
+                        widgets::play_pause_glyph(ui, art.center(), 7.5, theme::with_alpha(Color32::WHITE, idle_a), false);
+                    }
+                }
+                if h > 0.01 {
+                    widgets::play_pause_glyph(ui, art.center(), 7.5, theme::with_alpha(Color32::WHITE, h), playing);
+                }
+            } else if is_song && h > 0.0 {
+                ui.painter().rect_filled(art, radius, theme::shade(0.5 * h));
+                widgets::play_pause_glyph(ui, art.center(), 7.5, theme::with_alpha(Color32::WHITE, h), false);
+            }
             let x = art.right() + 14.0;
             widgets::text_at(ui, pos2(x, rect.center().y - 17.0), &r.title, theme::semibold(15.0), theme::text(), rect.right() - x - 12.0);
             widgets::text_at(ui, pos2(x, rect.center().y + 4.0), &r.subtitle, theme::regular(13.0), theme::text_dim(), rect.right() - x - 12.0);

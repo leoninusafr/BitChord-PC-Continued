@@ -182,9 +182,17 @@ impl App {
         }
         let Some(entry) = self.search_click_entry(a) else { return };
         self.search_pending = false;
-        // One entry per thing; a bare query left by an older version goes with it.
+        // One entry per thing (matched by stable ID); a bare query left by an older version goes with it.
         self.recent_searches.retain(|s| {
-            s.target.as_ref() != entry.target.as_ref() && !(s.target.is_none() && s.query.eq_ignore_ascii_case(&entry.query))
+            let same_target = match (&s.target, &entry.target) {
+                (Some(crate::model::Target::Song(a)), Some(crate::model::Target::Song(b))) => a.id == b.id,
+                (Some(crate::model::Target::Album(a)), Some(crate::model::Target::Album(b)))
+                | (Some(crate::model::Target::Playlist(a)), Some(crate::model::Target::Playlist(b)))
+                | (Some(crate::model::Target::Artist(a)), Some(crate::model::Target::Artist(b))) => a == b,
+                (None, None) => s.query.eq_ignore_ascii_case(&entry.query),
+                _ => false,
+            };
+            !same_target && !(s.target.is_none() && s.query.eq_ignore_ascii_case(&entry.query))
         });
         self.recent_searches.insert(0, entry);
         self.recent_searches.truncate(8);

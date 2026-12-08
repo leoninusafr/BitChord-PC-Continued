@@ -914,15 +914,10 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
     if app.liquid_glass
         && let Some(glass) = &app.glass
     {
-        glass.paint(ui.painter(), s_rect, crate::glass::GlassStyle::pill(dark, sf > 0.2), dark);
-        if dark {
-            ui.painter().rect_filled(s_rect, 17.0, theme::glass(0.04 + 0.04 * sf));
-        }
+        glass.paint(ui.painter(), s_rect, crate::glass::GlassStyle::pill(dark, false), dark);
+        ui.painter().rect_filled(s_rect, 17.0, theme::glass(0.04 + 0.06 * sf));
     } else {
-        ui.painter().rect_filled(s_rect, 17.0, theme::glass(0.07 + 0.06 * sf));
-        if sf > 0.01 {
-            ui.painter().rect_stroke(s_rect, 17.0, egui::Stroke::new(1.0, theme::glass(0.22 * sf)), egui::StrokeKind::Inside);
-        }
+        ui.painter().rect_filled(s_rect, 17.0, theme::glass(0.07 + 0.08 * sf));
     }
     glyphs::draw(ui, pos2(s_rect.left() + 16.0, cy), 15.0, glyphs::SEARCH, if sf > 0.0 { theme::text() } else { theme::text_dim() });
 
@@ -1110,10 +1105,7 @@ pub fn search_field(app: &mut App, ui: &mut Ui, width: f32) {
     let (rect, field) = ui.allocate_exact_size(vec2(width, 42.0), Sense::click());
     let field = field.on_hover_cursor(egui::CursorIcon::Text);
     let focus = theme::anim_bool(ui.ctx(), "search-focus", app.search_focused, 0.2);
-    ui.painter().rect_filled(rect, 21.0, theme::glass(0.09 + 0.05 * focus));
-    if focus > 0.0 {
-        ui.painter().rect_stroke(rect, 21.0, egui::Stroke::new(1.0, theme::glass(0.25 * focus)), egui::StrokeKind::Inside);
-    }
+    ui.painter().rect_filled(rect, 21.0, theme::glass(0.09 + 0.07 * focus));
     icon_at(ui, pos2(rect.left() + 22.0, rect.center().y), icon::SEARCH, 17.0, theme::text_dim());
     let clearable = !app.search_text.is_empty();
     let inner = Rect::from_min_max(pos2(rect.left() + 42.0, rect.top() + 4.0), pos2(rect.right() - if clearable { 46.0 } else { 16.0 }, rect.bottom() - 4.0));
@@ -1343,10 +1335,15 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                     let list_items = if show_recents { app.recent_searches.clone() } else { personal_hits };
                     for (ri, rec) in list_items.into_iter().enumerate() {
                         let is_song = matches!(&rec.target, Some(Target::Song(_)));
+                        let current = matches!(&rec.target, Some(Target::Song(t)) if app.current_id() == Some(t.id.as_str()));
+                        let playing = current && (app.playing() || app.buffering);
                         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
                         let resp = named(resp, &rec.title).on_hover_cursor(egui::CursorIcon::PointingHand);
                         let h = theme::anim_bool(ui.ctx(), resp.id.with(("rec_sug", ri)), resp.contains_pointer(), 0.1);
-                        ui.painter().rect_filled(r, 8.0, theme::glass(0.08 * h));
+                        if h > 0.0 || current {
+                            let bg_a = if current { 0.06 + 0.06 * h } else { 0.08 * h };
+                            ui.painter().rect_filled(r, 8.0, theme::glass(bg_a));
+                        }
                         let thumb_r = Rect::from_center_size(pos2(r.left() + 22.0, r.center().y), Vec2::splat(28.0));
                         let thumb_rad = if rec.round { 14.0 } else { 6.0 };
                         if let Some(url) = &rec.thumb {
@@ -1355,9 +1352,22 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                         } else {
                             icon_at(ui, thumb_r.center(), icon::HISTORY, 15.0, theme::text_dim());
                         }
-                        if is_song && h > 0.0 {
-                            ui.painter().rect_filled(thumb_r, thumb_rad, Color32::from_black_alpha((180.0 * h) as u8));
-                            icon_at(ui, thumb_r.center(), icon::PLAY, 12.0, Color32::WHITE);
+                        if current {
+                            ui.painter().rect_filled(thumb_r, thumb_rad, theme::shade(0.45_f32.max(0.5 * h)));
+                            let idle_a = 1.0 - h;
+                            if idle_a > 0.01 {
+                                if playing {
+                                    widgets::equalizer(ui, thumb_r.shrink(6.0), now, true, theme::with_alpha(Color32::WHITE, idle_a));
+                                } else {
+                                    widgets::play_pause_glyph(ui, thumb_r.center(), 6.0, theme::with_alpha(Color32::WHITE, idle_a), false);
+                                }
+                            }
+                            if h > 0.01 {
+                                widgets::play_pause_glyph(ui, thumb_r.center(), 6.0, theme::with_alpha(Color32::WHITE, h), playing);
+                            }
+                        } else if is_song && h > 0.0 {
+                            ui.painter().rect_filled(thumb_r, thumb_rad, theme::shade(0.5 * h));
+                            widgets::play_pause_glyph(ui, thumb_r.center(), 6.0, theme::with_alpha(Color32::WHITE, h), false);
                         }
                         let text_w = r.width() - 56.0;
                         if rec.subtitle.is_empty() {
@@ -1371,6 +1381,7 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                             app.search_focused = false;
                             ui.ctx().memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id); });
                             match rec.target {
+                                Some(Target::Song(_)) if current => app.actions.push(Action::TogglePlay),
                                 Some(Target::Song(t)) => app.actions.push(Action::Play(vec![t], 0)),
                                 Some(target) => app.actions.push(Action::Open(target)),
                                 None => app.actions.push(Action::Go(Page::Search(rec.query))),
