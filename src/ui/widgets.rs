@@ -1187,7 +1187,13 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
         x += 54.0;
     }
     let dur_right = rect.right() - 36.0;
-    let text_right = dur_right - 46.0 - 6.0;
+    let text_right = if o.queue_remove.is_some() && o.hide_duration_hover && base.contains_pointer() {
+        rect.right() - 62.0
+    } else if o.queue_remove.is_some() {
+        dur_right - 38.0
+    } else {
+        dur_right - 46.0 - 6.0
+    };
     let avail = (text_right - x).max(10.0);
     let wide = avail > 520.0;
     // Album rows (numbered) are just song name and plays; other rows are

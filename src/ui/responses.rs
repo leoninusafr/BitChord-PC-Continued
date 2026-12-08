@@ -389,6 +389,9 @@ impl App {
             Resp::Radio { seed, tracks } => {
                 self.radio_pending = false;
                 let was_at_end = self.queue.add_radio(&seed, tracks);
+                if self.queue.in_radio() {
+                    self.queue_source = None;
+                }
                 if was_at_end && self.queue.index.is_some() && !self.buffering && !self.playing() {
                     // The track ended while radio was loading: continue now.
                     self.next();

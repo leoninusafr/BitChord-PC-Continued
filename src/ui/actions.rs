@@ -187,10 +187,25 @@ impl App {
                     self.play_current();
                 }
             }
+            Action::EnqueueMatched(play_gen, t) => {
+                if self.spotify_play_gen == play_gen {
+                    let start = self.queue.enqueue(t);
+                    if start {
+                        self.play_current();
+                    }
+                }
+            }
+            Action::SpotifyMatchingDone(play_gen) => {
+                if self.spotify_play_gen == play_gen {
+                    self.spotify_matching = false;
+                }
+            }
             Action::PlaySpotifyPlaylist(tracks, start_index) => {
                 if tracks.is_empty() || start_index >= tracks.len() {
                     return;
                 }
+                self.spotify_play_gen = self.spotify_play_gen.wrapping_add(1);
+                let play_gen = self.spotify_play_gen;
                 let src = self.spotify_selected.as_ref().map(|(e, _, _)| Target::Playlist(format!("sp:{}", e.source.id())))
                     .or_else(|| self.play_pending.as_ref().map(|(t, _)| t.clone()));
                 self.queue_source = src.clone();
@@ -209,8 +224,9 @@ impl App {
                 } else {
                     ((start_index + 1)..tracks.len()).collect()
                 };
-                rest_indices.truncate(20);
+                rest_indices.truncate(100);
                 let rest_tracks: Vec<crate::transfer::spotify::Track> = rest_indices.into_iter().map(|idx| tracks[idx].clone()).collect();
+                self.spotify_matching = !rest_tracks.is_empty();
 
                 if let Some(hit) = &cached {
                     self.queue.replace(vec![hit.clone()], 0, None);
@@ -228,7 +244,7 @@ impl App {
                         }
                     }
 
-                    // Background pre-match next tracks to fill the queue
+                    // Background pre-match remaining tracks to fill the queue
                     for t in &rest_tracks {
                         let k = format!("{} - {}", t.name.to_lowercase(), t.artists.join(", ").to_lowercase());
                         let matched = {
@@ -247,10 +263,12 @@ impl App {
                             }
                         };
                         if let Some(h) = hit {
-                            bg_actions.lock().unwrap().push(Action::EnqueueSilent(h));
+                            bg_actions.lock().unwrap().push(Action::EnqueueMatched(play_gen, h));
                             b.wake();
                         }
                     }
+                    bg_actions.lock().unwrap().push(Action::SpotifyMatchingDone(play_gen));
+                    b.wake();
                 });
             }
             Action::TransferPick(t) => transfer::use_pick(self, t),

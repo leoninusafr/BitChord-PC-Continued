@@ -170,6 +170,10 @@ pub enum Action {
     PlaySpotifyPlaylist(Vec<crate::transfer::spotify::Track>, usize),
     /// Start playback of the first matched track from a collection without triggering single-track radio.
     PlayMatchedFirst(Option<Target>, Track),
+    /// Enqueue a background-matched track for the active Spotify playback generation.
+    EnqueueMatched(u64, Track),
+    /// Mark background Spotify playlist matching as finished for the given generation.
+    SpotifyMatchingDone(u64),
     /// Spotify search results loaded in background.
     SpotifySearchResults {
         query: String,
@@ -543,6 +547,9 @@ pub struct App {
     pub details_open: bool,
     pub right_tab: RightTab,
     pub details_width: f32,
+    pub queue_width: f32,
+    pub spotify_matching: bool,
+    pub spotify_play_gen: u64,
     pub sidebar_width: f32,
     pub followed_artists: HashSet<String>,
     pub spotify_two_way_sync: bool,
@@ -898,6 +905,9 @@ impl App {
             details_open: false,
             right_tab: RightTab::Details,
             details_width: 270.0,
+            queue_width: 300.0,
+            spotify_matching: false,
+            spotify_play_gen: 0,
             sidebar_width: 250.0,
             followed_artists: Default::default(),
             spotify_two_way_sync: get("spotify_two_way_sync").is_some_and(|v| v == "1"),
@@ -1942,14 +1952,24 @@ impl eframe::App for App {
             let drawer_top = (titlebar::top_margin(14, 42.0) + 50).min(127);
             let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
             if q > 0.01 {
-                egui::Panel::right("queue").resizable(false)
-                    .exact_size(280.0 * q)
+                let target_w = self.queue_width.clamp(240.0, 480.0);
+                let qp = egui::Panel::right("queue");
+                let qp = if q < 0.99 {
+                    qp.resizable(false).exact_size(target_w * q)
+                } else {
+                    qp.resizable(true).size_range(240.0..=480.0).default_size(target_w)
+                };
+                let resp = qp
                     .frame(egui::Frame::new()
                         .fill(right_fill)
                         .outer_margin(egui::Margin { left: 0, right: 0, top: drawer_top, bottom: 0 })
                         .inner_margin(egui::Margin::same(14)))
                     .show_separator_line(false)
                     .show(ui, |ui| shell::queue_drawer(self, ui));
+                let w = resp.response.rect.width();
+                if q >= 0.99 && w >= 240.0 {
+                    self.queue_width = w.clamp(240.0, 480.0);
+                }
             }
             let d = theme::anim_bool(&ctx, "np-details-drawer", self.details_open && !self.np_open, 0.25);
             if d > 0.01 {

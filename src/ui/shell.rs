@@ -2139,16 +2139,32 @@ pub fn queue_drawer(app: &mut App, ui: &mut Ui) {
         Target::Album(_) => Some((s.clone(), "Open album")),
         _ => None,
     }) {
-        ui.add_space(4.0);
-        let resp = ui.add(
-            egui::Label::new(egui::RichText::new(label).font(theme::semibold(12.0)).color(theme::text_dim())).sense(Sense::click()),
-        )
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-        if resp.hovered() {
-            ui.painter().hline(resp.rect.x_range(), resp.rect.bottom() - 1.0, egui::Stroke::new(1.0, theme::text()));
-        }
-        if resp.clicked() {
-            app.actions.push(Action::Open(target));
+        let up_next_end = h_box.left() + shift_x + 84.0;
+        if h_box.right() > up_next_end + 60.0 {
+            let link_rect = Rect::from_min_max(pos2(up_next_end, h_box.top()), h_box.right_top() + vec2(0.0, h_box.height()));
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(link_rect)
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                |ui| {
+                    let resp = ui
+                        .add(
+                            egui::Label::new(
+                                egui::RichText::new(label)
+                                    .font(theme::semibold(12.0))
+                                    .color(theme::text_dim()),
+                            )
+                            .sense(Sense::click()),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if resp.hovered() {
+                        ui.painter().hline(resp.rect.x_range(), resp.rect.bottom() - 1.0, egui::Stroke::new(1.0, theme::text()));
+                    }
+                    if resp.clicked() {
+                        app.actions.push(Action::Open(target));
+                    }
+                },
+            );
         }
     }
     ui.add_space(8.0);
@@ -2168,9 +2184,13 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
             return;
         }
         let start = app.queue.index.unwrap_or(0);
+        let prev_auto = app.autoplay;
         ui.horizontal(|ui| {
             ui.checkbox(&mut app.autoplay, "Autoplay similar songs");
         });
+        if prev_auto && !app.autoplay {
+            app.queue.clear_radio_tail();
+        }
         ui.add_space(8.0);
         let pitch = widgets::ROW_H + ui.spacing().item_spacing.y;
         let accent = app.accent_color();
@@ -2228,11 +2248,11 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
                 acts.push(if current { Action::TogglePlay } else { Action::QueueJump(i) });
             }
             if !current && ui.rect_contains_pointer(Rect::from_min_max(resp.rect.min, pos2(resp.rect.right() + 42.0, resp.rect.bottom()))) {
-                // Remove button over the duration column.
-                let x = Rect::from_center_size(resp.rect.right_center() - vec2(26.0, 0.0), Vec2::splat(28.0));
+                // Remove button snug next to the three-dots menu button.
+                let x = Rect::from_center_size(resp.rect.right_center() - vec2(4.0, 0.0), Vec2::splat(24.0));
                 let xr = named(ui.interact(x, resp.id.with("rm"), Sense::click()), "Remove from queue").on_hover_cursor(egui::CursorIcon::PointingHand);
-                ui.painter().circle_filled(x.center(), 14.0, theme::panel(0.6));
-                icon_at(ui, x.center(), icon::X, 14.0, theme::text());
+                ui.painter().circle_filled(x.center(), 12.0, theme::panel(0.6));
+                icon_at(ui, x.center(), icon::X, 13.0, theme::text());
                 if xr.clicked() {
                     acts.push(Action::QueueRemove(i));
                 }

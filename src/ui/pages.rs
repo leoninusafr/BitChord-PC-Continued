@@ -2572,7 +2572,9 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
     section_label(ui, "Playback", None);
     settings_card(ui, |ui| {
         setting_row(ui, "Autoplay", Some("Keep playing similar songs when the queue ends."), |ui| {
-            toggle(ui, &mut app.autoplay, "Autoplay");
+            if toggle(ui, &mut app.autoplay, "Autoplay").changed() && !app.autoplay {
+                app.queue.clear_radio_tail();
+            }
         });
         divider(ui);
         setting_row(ui, "AI Blocker", Some("Block AI-generated covers, Suno/Udio slop, and known AI bands from search & autoplay (via community blocklist)."), |ui| {

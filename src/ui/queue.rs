@@ -39,6 +39,8 @@ pub struct Queue {
     /// The queue is a playlist played while its songs were still coming in: the rest
     /// join the queue as they arrive.
     pub fill: Option<QueueFill>,
+    /// Index where autoplay/radio tracks were appended (cleared when autoplay is turned off).
+    pub radio_start: Option<usize>,
 }
 
 /// How many songs before and after the current one a saved session keeps: liked-songs
@@ -48,7 +50,7 @@ const SAVED_AFTER: usize = 150;
 
 impl Queue {
     pub fn new(repeat: Repeat) -> Self {
-        Self { tracks: Vec::new(), original_tracks: Vec::new(), index: None, repeat, shuffle: false, fill: None }
+        Self { tracks: Vec::new(), original_tracks: Vec::new(), index: None, repeat, shuffle: false, fill: None, radio_start: None }
     }
 
     pub fn current(&self) -> Option<&Track> {
@@ -68,6 +70,7 @@ impl Queue {
         }
         self.original_tracks = tracks.clone();
         self.fill = fill;
+        self.radio_start = None;
         if self.shuffle && !tracks.is_empty() {
             let picked = start.min(tracks.len() - 1);
             tracks.swap(0, picked);
@@ -92,6 +95,7 @@ impl Queue {
         self.tracks = tracks;
         self.index = Some(index);
         self.fill = None;
+        self.radio_start = None;
     }
 
     /// Toggle Spotify-style shuffle mode on/off.
@@ -254,8 +258,27 @@ impl Queue {
     pub fn add_radio(&mut self, seed: &str, tracks: Vec<Track>) -> bool {
         let have: std::collections::HashSet<String> = self.tracks.iter().map(|t| t.id.clone()).collect();
         let was_at_end = self.at_end();
+        let before = self.tracks.len();
         self.tracks.extend(tracks.into_iter().filter(|t| t.id != seed && !have.contains(&t.id)));
+        if self.tracks.len() > before {
+            self.radio_start.get_or_insert(before);
+        }
         was_at_end
+    }
+
+    /// True when playback has moved past the original source into autoplay/radio tracks.
+    pub fn in_radio(&self) -> bool {
+        matches!((self.index, self.radio_start), (Some(i), Some(rs)) if i >= rs)
+    }
+
+    /// Drop any upcoming autoplay/radio tracks after the current track when autoplay is turned off.
+    pub fn clear_radio_tail(&mut self) {
+        if let Some(rs) = self.radio_start.take() {
+            let keep = self.index.map_or(rs, |i| rs.max(i + 1));
+            if keep < self.tracks.len() {
+                self.tracks.truncate(keep);
+            }
+        }
     }
 
     /// The next page of the playlist the queue fills from (`id`, `load`) joins it; `more`:

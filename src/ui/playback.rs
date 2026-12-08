@@ -289,6 +289,9 @@ impl App {
     }
 
     pub(super) fn play_current(&mut self) {
+        if self.queue.in_radio() {
+            self.queue_source = None;
+        }
         self.recoveries = 0;
         self.play_current_at(Duration::ZERO, true);
     }
@@ -374,7 +377,7 @@ impl App {
     /// Keep the queue topped up so autoplay never stalls at the end; a playlist still
     /// coming in goes first.
     pub(super) fn top_up(&mut self) {
-        if self.autoplay && !self.radio_pending && !self.jam.guest() && self.queue.fill.is_none() && self.queue.at_end()
+        if self.autoplay && !self.radio_pending && !self.spotify_matching && !self.jam.guest() && self.queue.fill.is_none() && self.queue.at_end()
             && let Some(t) = self.current().cloned()
         {
             self.radio_pending = true;
