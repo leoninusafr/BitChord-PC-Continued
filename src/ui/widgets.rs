@@ -332,7 +332,7 @@ pub fn pill(ui: &mut Ui, label: &str, glyph: Option<char>, primary: bool) -> Res
     let mut x = r.left() + 18.0;
     if let Some(g) = glyph {
         if g == icon::PLAY || g == icon::PAUSE {
-            play_pause_glyph(ui, pos2(x + 8.0, r.center().y), 5.8, fg, g == icon::PAUSE);
+            play_pause_glyph(ui, pos2(x + 8.0, r.center().y), 6.5, fg, g == icon::PAUSE);
         } else {
             icon_at(ui, pos2(x + 8.0, r.center().y), g, 17.0, fg);
         }
@@ -689,8 +689,13 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
         || c.title.eq_ignore_ascii_case("Lieblingssongs")
         || matches!(&c.target, Target::Playlist(id) if id == "LM");
     let zoom = 1.0 + 0.05 * h * theme::hover_k();
+    let sp_thumb = matches!(&c.target, Target::Playlist(_))
+        .then(|| playlist_art_override(ui.ctx(), &c.title))
+        .flatten();
     if is_liked {
         paint_liked_cover_zoom(ui, img, radius, zoom);
+    } else if let Some(sp_thumb) = sp_thumb {
+        paint_cover(ui, img, &[sp_thumb], radius, zoom);
     } else {
         paint_cover(ui, img, &c.thumbs, radius, zoom);
     }
@@ -953,15 +958,36 @@ pub fn active_state(ui: &Ui, target: &Target) -> Option<bool> {
     hit.then_some(np.playing)
 }
 
+pub fn sp_playlist_arts_id() -> egui::Id {
+    egui::Id::unique("sp-playlist-arts")
+}
+
+pub fn playlist_art_override(ctx: &egui::Context, title: &str) -> Option<Thumb> {
+    let trimmed = title.trim();
+    let needle = trimmed
+        .strip_suffix(" from Spotify")
+        .or_else(|| trimmed.strip_suffix(" from spotify"))
+        .unwrap_or(trimmed)
+        .trim()
+        .to_ascii_lowercase();
+    if needle.is_empty() {
+        return None;
+    }
+    ctx.data(|d| {
+        d.get_temp::<std::sync::Arc<std::collections::HashMap<String, Thumb>>>(sp_playlist_arts_id())
+            .and_then(|m| m.get(&needle).cloned())
+    })
+}
+
 /// Round button glyph: pause bars while `active` is playing, otherwise a play triangle.
 pub fn play_pause_glyph(ui: &Ui, center: Pos2, r: f32, color: Color32, playing: bool) {
     if playing {
         // Pixel-align bars so left and right bars are strictly identical in width on screen
         let cx = center.x.round();
         let cy = center.y.round();
-        let bar_w = (r * 0.38).round().max(2.0);
-        let bar_h = (r * 1.60).round();
-        let spacing = (r * 0.46).round().max(2.0);
+        let bar_w = (r * 0.46).round().max(3.0);
+        let bar_h = (r * 1.65).round();
+        let spacing = (r * 0.44).round().max(2.0);
         let half_span = spacing / 2.0 + bar_w / 2.0;
         let left_bar = Rect::from_center_size(pos2(cx - half_span, cy), vec2(bar_w, bar_h));
         let right_bar = Rect::from_center_size(pos2(cx + half_span, cy), vec2(bar_w, bar_h));

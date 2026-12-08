@@ -1106,6 +1106,33 @@ impl App {
         Some(crate::model::Thumb { url: url.clone(), width: 544, height: 544 })
     }
 
+    fn spotify_playlist_art_map(&self) -> Option<Arc<std::collections::HashMap<String, crate::model::Thumb>>> {
+        let guard = self.transfer.account.try_lock().ok()?;
+        let crate::transfer::Account::SignedIn { library, .. } = &*guard else {
+            return Some(Arc::new(std::collections::HashMap::new()));
+        };
+        let mut map = std::collections::HashMap::with_capacity(library.len());
+        for e in library {
+            if let Some(url) = e.art.as_ref() {
+                let trimmed = e.name.trim();
+                let needle = trimmed
+                    .strip_suffix(" from Spotify")
+                    .or_else(|| trimmed.strip_suffix(" from spotify"))
+                    .unwrap_or(trimmed)
+                    .trim()
+                    .to_ascii_lowercase();
+                if !needle.is_empty() {
+                    map.entry(needle).or_insert_with(|| crate::model::Thumb {
+                        url: url.clone(),
+                        width: 544,
+                        height: 544,
+                    });
+                }
+            }
+        }
+        Some(Arc::new(map))
+    }
+
     fn refresh(&mut self) {
         let changed = self.page_changed;
         self.page_loaded();
@@ -1810,6 +1837,9 @@ impl eframe::App for App {
         }
         let accent = self.accent_color();
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique("accent"), accent));
+        if let Some(sp_arts) = self.spotify_playlist_art_map() {
+            ctx.data_mut(|d| d.insert_temp(widgets::sp_playlist_arts_id(), sp_arts));
+        }
         let app_style = &look.app;
         // Once now playing has slid all the way up it hides everything but the player
         // bar, so the pages and the full-screen background under it aren't drawn.
