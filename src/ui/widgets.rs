@@ -947,7 +947,7 @@ impl NowPlaying {
 pub fn active_state(ui: &Ui, target: &Target) -> Option<bool> {
     let np = ui.ctx().data(|d| d.get_temp::<NowPlaying>(NowPlaying::id()))?;
     let hit = match target {
-        Target::Song(t) => np.song.as_deref() == Some(t.id.as_str()),
+        Target::Song(t) => np.source.is_none() && np.song.as_deref() == Some(t.id.as_str()),
         t => np.source.as_ref() == Some(t),
     };
     hit.then_some(np.playing)
