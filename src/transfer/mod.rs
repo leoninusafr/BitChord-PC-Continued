@@ -1235,7 +1235,12 @@ fn plain_title(s: &str) -> &str {
 
 /// Matches a Spotify track to a YouTube Music song (never music videos).
 pub async fn match_spotify_track(api: &Api, t: &Track) -> Option<YtTrack> {
-    search_song(api, t).await.ok().flatten().map(|(yt_track, _)| yt_track)
+    search_song(api, t)
+        .await
+        .ok()
+        .flatten()
+        .filter(|(_, sure)| *sure)
+        .map(|(yt_track, _)| yt_track)
 }
 
 /// The best song result for a Spotify track, and whether it's surely the same song.
@@ -1277,6 +1282,19 @@ pub async fn search_song(api: &Api, t: &Track) -> Result<Option<(YtTrack, bool)>
             Ok(found) => add(&mut hits, found),
             Err(e) if hits.is_empty() => return Err(e),
             Err(e) => log::debug!("transfer: signed-in search: {e:#}"),
+        }
+        if let Some(b) = best(&hits, t).filter(|(_, sure)| *sure) {
+            return Ok(Some(b));
+        }
+    }
+
+    // Phase 3: Videos fallback for underground / independent tracks not indexed under Songs
+    let auth = api.account().is_some();
+    if let Ok(vids) = ytm::search_videos(api, &queries[0], auth).await {
+        for v in vids.into_iter().take(6) {
+            if !hits.iter().any(|x| x.id == v.id) {
+                hits.push(v);
+            }
         }
     }
 
