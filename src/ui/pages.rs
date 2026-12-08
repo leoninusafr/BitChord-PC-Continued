@@ -59,11 +59,16 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
         .scroll_bar_rect(widgets::scroll_bar_rect_between(ui, 50.0, bar_pad))
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible);
     // Dev hook: YTM_SCROLL=<px> pins the page scroll, for screenshots of lower sections.
-    let home_top_id = egui::Id::unique("home-scroll-top-req");
+    let scroll_top_id = egui::Id::unique("page-scroll-top-req");
     if let Some(y) = super::dev_var("YTM_SCROLL").and_then(|v| v.parse::<f32>().ok()) {
         area = area.vertical_scroll_offset(y);
-    } else if page == Page::Home && ui.ctx().data_mut(|d| d.get_temp::<bool>(home_top_id).unwrap_or(false)) {
-        ui.ctx().data_mut(|d| d.insert_temp(home_top_id, false));
+    } else if ui.ctx().data_mut(|d| {
+        let v = d.get_temp::<bool>(scroll_top_id).unwrap_or(false);
+        if v {
+            d.insert_temp(scroll_top_id, false);
+        }
+        v
+    }) {
         area = area.vertical_scroll_offset(0.0);
     }
     let out = area.show(ui, |ui| {
