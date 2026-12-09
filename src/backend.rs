@@ -1015,7 +1015,9 @@ impl Backend {
         let api = &*self.api;
         let clean = clean_search_query(&query);
         let alt_q = (clean != query && !clean.is_empty()).then_some(clean.as_str());
-        let (t, t_clean, t_all, t_lyrics, al, ar, pl) = tokio::join!(
+        let base_q = alt_q.unwrap_or(&query);
+        let is_phrase = base_q.split_whitespace().count() >= 3;
+        let (t, t_clean, t_all, t_lyrics, t_yt_lyrics, al, ar, pl) = tokio::join!(
             ytm::search_songs(api, &query, me),
             async {
                 match alt_q {
@@ -1023,17 +1025,40 @@ impl Backend {
                     None => Ok(Vec::new()),
                 }
             },
-            ytm::search_all(api, alt_q.unwrap_or(&query), me),
-            search_lyrics_songs(api, alt_q.unwrap_or(&query), me),
+            ytm::search_all(api, base_q, me),
+            search_lyrics_songs(api, base_q, me),
+            async {
+                if is_phrase {
+                    ytm::search_songs(api, &format!("{base_q} lyrics"), me).await
+                } else {
+                    Ok(Vec::new())
+                }
+            },
             ytm::search_cards(api, &query, ytm::Filter::Albums, me),
             ytm::search_cards(api, &query, ytm::Filter::Artists, me),
             ytm::search_cards(api, &query, ytm::Filter::Playlists, me),
         );
+        let filter_ai = self.anti_ai.load(std::sync::atomic::Ordering::Relaxed);
+        let ai_set = self.ai_artists.read().unwrap().clone();
+        let artists: Vec<Card> = ar
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| !filter_ai || !is_ai_slop_card(c, &ai_set))
+            .collect();
+        let albums: Vec<Card> = al
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| !filter_ai || !is_ai_slop_card(c, &ai_set))
+            .collect();
+        let playlists: Vec<Card> = pl
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| !filter_ai || !is_ai_slop_card(c, &ai_set))
+            .collect();
+
         let mut tracks = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        let filter_ai = self.anti_ai.load(std::sync::atomic::Ordering::Relaxed);
-        let ai_set = self.ai_artists.read().unwrap();
-        for group in [t_all, t, t_clean, Ok(t_lyrics)] {
+        for group in [t_all, t, t_clean, Ok(t_lyrics), t_yt_lyrics] {
             if let Ok(list) = group {
                 for tr in list {
                     if !tr.music_video && (!filter_ai || !is_ai_slop(&tr, &ai_set)) && seen.insert(tr.id.clone()) {
@@ -1042,11 +1067,41 @@ impl Backend {
                 }
             }
         }
+
+        // If a multi-word query (e.g. lyrics snippet) didn't directly match any top song's
+        // title/artist, but YouTube Music matched an Artist, surface that artist's top songs.
+        let q_tokens: Vec<String> = base_q.split_whitespace().map(|w| w.to_lowercase()).filter(|w| w.len() >= 3).collect();
+        let has_direct_match = !q_tokens.is_empty()
+            && tracks.iter().take(5).any(|tr| {
+                let hay = format!("{} {}", tr.title, tr.artist_line()).to_lowercase();
+                q_tokens.iter().all(|tok| hay.contains(tok))
+            });
+        if is_phrase
+            && !has_direct_match
+            && let Some(top_artist) = artists.first()
+            && let Target::Artist(artist_id) = &top_artist.target
+            && let Ok(Ok(page)) = tokio::time::timeout(std::time::Duration::from_millis(1500), ytm::artist(api, artist_id)).await
+        {
+            let mut top_songs = Vec::new();
+            for tr in page.top {
+                if !tr.music_video && (!filter_ai || !is_ai_slop(&tr, &ai_set)) && seen.insert(tr.id.clone()) {
+                    top_songs.push(tr);
+                    if top_songs.len() >= 3 {
+                        break;
+                    }
+                }
+            }
+            if !top_songs.is_empty() {
+                top_songs.extend(tracks);
+                tracks = top_songs;
+            }
+        }
+
         Ok(Resp::Search(SearchResults {
             tracks,
-            albums: al.unwrap_or_default(),
-            artists: ar.unwrap_or_default(),
-            playlists: pl.unwrap_or_default(),
+            albums,
+            artists,
+            playlists,
             query,
         }))
     }
@@ -1971,18 +2026,28 @@ pub fn art_url(t: &Track) -> Option<String> {
 }
 
 /// Heuristic + community blocklist Anti-AI filter (inspired by Spicetify Spotify-AI-Band-Blocker /
-/// CennoxX/spotify-ai-blocker): detects AI covers, Suno/Udio uploads, and community-flagged AI bands.
-fn is_ai_slop(t: &Track, ai_artists: &std::collections::HashSet<String>) -> bool {
+fn has_ai_marker(s: &str) -> bool {
     const MARKERS: &[&str] = &[
         "ai cover",
         "ai version",
         "ai generated",
         "ai-generated",
         "ai music",
+        "ai-music",
+        "aimusic",
         "ai remix",
         "ai slop",
         "ai song",
         "ai artist",
+        "ai beats",
+        "ai beat",
+        "ai lofi",
+        "ai lo-fi",
+        "ai jazz",
+        "ai chill",
+        "ai ambient",
+        "ai reggae",
+        "ai dub",
         "generated by ai",
         "a.i. cover",
         "a.i. version",
@@ -1991,28 +2056,64 @@ fn is_ai_slop(t: &Track, ai_artists: &std::collections::HashSet<String>) -> bool
         "made with treblo",
         "suno ai",
         "suno.com",
+        "suno",
         "udio ai",
         "udio.com",
+        "udio",
         "treblo",
         "riffusion",
         "boomy",
         "mubert",
         "soundraw",
         "aiva",
+        "musicgen",
+        "musiclm",
+        "elevenlabs",
+        "eleven music",
+        "producer.ai",
+        "sonauto",
+        "weights.gg",
+        "jukebox ai",
+        "stable audio",
         "artificial intelligence",
         "(ai)",
         "[ai]",
     ];
-    let title = t.title.to_lowercase();
-    let artist = t.artist_line().to_lowercase();
-    let album = t.album.as_ref().map(|a| a.name.to_lowercase()).unwrap_or_default();
-    if MARKERS.iter().any(|m| title.contains(m) || artist.contains(m) || album.contains(m)) {
+    let lower = s.to_lowercase();
+    MARKERS.iter().any(|m| lower.contains(m))
+}
+
+fn is_ai_artist_name(name: &str) -> bool {
+    matches!(name.trim().to_lowercase().as_str(), "suno" | "udio" | "treblo" | "ai music" | "ai covers" | "ai generated")
+}
+
+/// CennoxX/spotify-ai-blocker): detects AI covers, Suno/Udio uploads, and community-flagged AI bands.
+fn is_ai_slop(t: &Track, ai_artists: &std::collections::HashSet<String>) -> bool {
+    let artist = t.artist_line();
+    let album = t.album.as_ref().map(|a| a.name.as_str()).unwrap_or_default();
+    if has_ai_marker(&t.title) || has_ai_marker(&artist) || has_ai_marker(album) {
         return true;
     }
-    if matches!(artist.trim(), "suno" | "udio" | "treblo" | "ai music" | "ai covers" | "ai generated") {
+    if is_ai_artist_name(&artist) {
         return true;
     }
     t.artists.iter().any(|a| ai_artists.contains(&a.name.trim().to_lowercase()))
+}
+
+fn is_ai_slop_card(c: &Card, ai_artists: &std::collections::HashSet<String>) -> bool {
+    if has_ai_marker(&c.title) || has_ai_marker(&c.subtitle) {
+        return true;
+    }
+    if is_ai_artist_name(&c.title) || is_ai_artist_name(&c.subtitle) {
+        return true;
+    }
+    if c.links.iter().any(|l| ai_artists.contains(&l.name.trim().to_lowercase()) || is_ai_artist_name(&l.name)) {
+        return true;
+    }
+    c.subtitle
+        .split(['•', ',', '&'])
+        .map(|s| s.trim().to_lowercase())
+        .any(|part| !part.is_empty() && (ai_artists.contains(&part) || is_ai_artist_name(&part)))
 }
 
 fn clean_search_query(query: &str) -> String {
