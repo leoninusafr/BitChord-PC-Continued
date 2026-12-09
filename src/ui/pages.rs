@@ -604,19 +604,19 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
         }
 
         let tx = thumb_r.right() + 14.0;
-        let max_text_w = (rect.right() - tx - if show_badge { 110.0 } else { 72.0 }).max(80.0);
+        let max_text_w = (rect.right() - tx - if show_badge { 128.0 } else { 90.0 }).max(80.0);
         let title_color = if h > 0.0 && show_badge { super::transfer::SPOTIFY } else { theme::text() };
         widgets::text_at(ui, pos2(tx, cy - 17.0), &t.name, theme::semibold(14.5), title_color, max_text_w);
         widgets::text_at(ui, pos2(tx, cy + 2.0), &t.artist_line(), theme::regular(12.0), theme::text_dim(), max_text_w);
 
         if show_badge {
-            let badge_r = Rect::from_center_size(pos2(rect.right() - 74.0, cy), Vec2::splat(16.0));
+            let badge_r = Rect::from_center_size(pos2(rect.right() - 92.0, cy), Vec2::splat(16.0));
             super::transfer::badge(ui, badge_r);
         }
 
         if let Some(dur) = t.duration {
             let dur_str = format!("{}:{:02}", dur / 60, dur % 60);
-            ui.painter().text(pos2(rect.right() - 18.0, cy), egui::Align2::RIGHT_CENTER, dur_str, theme::regular(12.5), theme::text_dim());
+            ui.painter().text(pos2(rect.right() - 36.0, cy), egui::Align2::RIGHT_CENTER, dur_str, theme::regular(13.0), theme::text_dim());
         }
 
         if resp.clicked() {
@@ -754,39 +754,46 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
         .filter(|w| !w.is_empty())
         .collect();
     let q_clean_flat: String = q_tokens.join("");
-    let relevance = |title: &str, artist_line: &str, base_idx: usize, dual_hit: bool| -> (i32, usize) {
+    let is_long_lyrics = q_tokens.len() >= 5;
+    let relevance = |title: &str, artist_line: &str, base_idx: usize, dual_hit: bool, plays: Option<u64>| -> (i32, usize) {
         let t_flat = norm_flat(title);
         let a_flat = norm_flat(artist_line);
         let combined_flat = format!("{t_flat}{a_flat}");
-        let mut s = if dual_hit { 8 } else { 0 };
-        if !q_clean_flat.is_empty() {
-            if t_flat == q_clean_flat {
-                s += 30;
-            } else if t_flat.contains(&q_clean_flat) {
-                s += 16;
-            } else if combined_flat.contains(&q_clean_flat) {
+        let mut s = if dual_hit { if is_long_lyrics { 20 } else { 8 } } else { 0 };
+        if let Some(p) = plays.filter(|&p| p > 0) {
+            // Subtle popularity signal (up to +10 for ~100M+ plays) so originals beat obscure covers.
+            s += ((p as f64).log10() as i32).clamp(0, 10);
+        }
+        if !q_clean_flat.is_empty() && t_flat == q_clean_flat {
+            s += 30;
+        } else if !is_long_lyrics {
+            if !q_clean_flat.is_empty() {
+                if t_flat.contains(&q_clean_flat) {
+                    s += 16;
+                } else if combined_flat.contains(&q_clean_flat) {
+                    s += 14;
+                }
+            }
+            let mut title_hits = 0i32;
+            let mut artist_hits = 0i32;
+            for tok in &q_tokens {
+                let in_t = t_flat.contains(tok);
+                let in_a = a_flat.contains(tok);
+                if in_t {
+                    title_hits += 1;
+                    s += 6;
+                }
+                if in_a {
+                    artist_hits += 1;
+                    s += 10;
+                }
+            }
+            if title_hits > 0 && artist_hits > 0 {
+                s += 24;
+            }
+            if !q_tokens.is_empty() && (title_hits + artist_hits) as usize >= q_tokens.len() {
                 s += 14;
             }
-        }
-        let mut title_hits = 0i32;
-        let mut artist_hits = 0i32;
-        for tok in &q_tokens {
-            let in_t = t_flat.contains(tok);
-            let in_a = a_flat.contains(tok);
-            if in_t {
-                title_hits += 1;
-                s += 6;
-            }
-            if in_a {
-                artist_hits += 1;
-                s += 10;
-            }
-        }
-        if title_hits > 0 && artist_hits > 0 {
-            s += 24;
-        }
-        if !q_tokens.is_empty() && (title_hits + artist_hits) as usize >= q_tokens.len() {
-            s += 14;
         }
         (s, base_idx)
     };
@@ -801,14 +808,14 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
             if let Some(yi) = yt_tracks.iter().position(|yt| matches_yt(yt, st)) {
                 if !used_ytm[yi] {
                     used_ytm[yi] = true;
-                    let (mut s, idx) = relevance(&yt_tracks[yi].title, &yt_tracks[yi].artist_line(), yi.min(si), true);
+                    let (mut s, idx) = relevance(&yt_tracks[yi].title, &yt_tracks[yi].artist_line(), yi.min(si), true, yt_tracks[yi].plays);
                     if si < 5 {
                         s += (5 - si as i32) * 5;
                     }
                     ranked.push(((s, idx), UnifiedSong::Ytm(yi, &yt_tracks[yi])));
                 }
             } else {
-                let (mut s, idx) = relevance(&st.name, &a_line, si, false);
+                let (mut s, idx) = relevance(&st.name, &a_line, si, false, None);
                 if si < 5 {
                     s += (5 - si as i32) * 5;
                 }
@@ -819,7 +826,10 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
     }
     for (yi, yt) in yt_tracks.iter().enumerate() {
         if !used_ytm[yi] {
-            let rel = relevance(&yt.title, &yt.artist_line(), yi, false);
+            let mut rel = relevance(&yt.title, &yt.artist_line(), yi, false, yt.plays);
+            if yi < 5 {
+                rel.0 += (5 - yi as i32) * 4;
+            }
             ranked.push((rel, UnifiedSong::Ytm(yi, yt)));
         }
     }
