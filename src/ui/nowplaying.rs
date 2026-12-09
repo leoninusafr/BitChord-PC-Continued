@@ -165,10 +165,16 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
             }
         });
     }
+    let fs_btn_vis = theme::anim_bool(ui.ctx(), "np-fs-close-vis", app.fullscreen && active_mouse, 0.22);
     hui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.add_space(super::titlebar::right_gap(ui.ctx(), ui.max_rect(), 0.0));
-        if app.fullscreen && icon_button(ui, icon::SHRINK, 20.0, "Exit fullscreen (Esc)", false).clicked() {
-            app.set_fullscreen(ui.ctx(), false);
+        if fs_btn_vis > 0.02 {
+            ui.scope(|ui| {
+                ui.multiply_opacity(fs_btn_vis);
+                if icon_button(ui, icon::SHRINK, 20.0, "Exit fullscreen (Esc)", false).clicked() {
+                    app.set_fullscreen(ui.ctx(), false);
+                }
+            });
         }
         // Its actions (like, download, share…) are for what's heard: a song version
         // standing in for the music video. It lives beside the star under the cover;
@@ -293,6 +299,25 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
                 _ => super::shell::queue_list(app, &mut rui, "np"),
             }
         }
+    }
+    if app.fullscreen && panel_vis <= 0.01 && !lyrics_only {
+        let left_gap = Rect::from_min_max(content.min, pos2((col_art.left() - 12.0).max(content.left()), (bl_zone.top() - 4.0).max(content.top())));
+        let right_gap = Rect::from_min_max(pos2((col_art.right() + 12.0).min(content.right()), content.top()), content.max);
+        if left_gap.width() > 24.0
+            && left_gap.height() > 24.0
+            && ui.interact(left_gap, ui.scope_id().with("np-fs-left-exit"), Sense::click()).clicked()
+        {
+            app.set_fullscreen(ui.ctx(), false);
+        }
+        if right_gap.width() > 24.0
+            && right_gap.height() > 24.0
+            && ui.interact(right_gap, ui.scope_id().with("np-fs-right-exit"), Sense::click()).clicked()
+        {
+            app.set_fullscreen(ui.ctx(), false);
+        }
+    }
+    if app.fullscreen && !active_mouse && !ui.ctx().egui_is_using_pointer() {
+        ui.ctx().output_mut(|o| o.cursor_icon = egui::CursorIcon::None);
     }
 }
 

@@ -592,6 +592,7 @@ pub struct App {
     jam: jam::Session,
     signing_in: Arc<AtomicBool>,
     toast: Option<(String, f64)>,
+    pub(super) debug_log: Vec<String>,
 
     // updates
     updater: Option<crate::update::Updater>,
@@ -945,6 +946,7 @@ impl App {
             xfer: Default::default(),
             jam: Default::default(),
             toast: None,
+            debug_log: Vec::new(),
             actions: Vec::new(),
             spotify_selected: None,
             spotify_entries: Default::default(),
@@ -1401,7 +1403,21 @@ impl App {
     }
 
     fn toast(&mut self, msg: impl Into<String>) {
-        self.toast = Some((msg.into(), -1.0));
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        let t0 = START.get_or_init(std::time::Instant::now);
+        let msg = msg.into();
+        let entry = format!("[{:.1}s] {msg}", t0.elapsed().as_secs_f32());
+        if msg.contains("failed") || msg.contains("Error") || msg.contains("http") || msg.contains("Can't play") || msg.contains("Skipped") {
+            log::warn!("ui: toast: {msg}");
+        } else {
+            log::info!("ui: toast: {msg}");
+        }
+        self.debug_log.push(entry);
+        if self.debug_log.len() > 100 {
+            let drain = self.debug_log.len() - 100;
+            self.debug_log.drain(..drain);
+        }
+        self.toast = Some((msg, -1.0));
     }
 
     /// Trigger asynchronous search on Spotify catalogue (works both signed-in and anonymously).

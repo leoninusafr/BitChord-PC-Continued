@@ -97,6 +97,7 @@ pub struct AudioStatus {
     outgoing_position_ms: AtomicU64,
     outgoing_sampled_at: AtomicU64,
     outgoing_playing: AtomicBool,
+    pp_paused: AtomicBool,
 }
 
 impl AudioStatus {
@@ -349,6 +350,9 @@ struct Meter<S> {
     analysis: Arc<OnceLock<Option<f32>>>,
     analysis_acc: f32,
     fx: Option<MixFx>,
+    pp_pos: f32,
+    pp_step_down: f32,
+    pp_step_up: f32,
 }
 
 /// Rough tempo tracking for Automix's phrase length: the spacing that repeats most in
@@ -428,7 +432,28 @@ impl<S: rodio::Source> Meter<S> {
         if let Some(fx) = &mut fx {
             fx.begin(analysis.get().copied().flatten().unwrap_or(0.0));
         }
-        let mut m = Self { inner, status, fade_out, seen_out: 0, ramp: None, mix, acc: 0.0, n: 0, smooth: 0.0, tempo, analysis, analysis_acc: 0.0, fx };
+        let per_sec = (inner.sample_rate().get() as f32 * inner.channels().get() as f32).max(1.0);
+        let pp_pos = if status.pp_paused.load(Ordering::Relaxed) { 0.0 } else { 1.0 };
+        let pp_step_down = 1.0 / (per_sec * 0.200);
+        let pp_step_up = 1.0 / (per_sec * 0.160);
+        let mut m = Self {
+            inner,
+            status,
+            fade_out,
+            seen_out: 0,
+            ramp: None,
+            mix,
+            acc: 0.0,
+            n: 0,
+            smooth: 0.0,
+            tempo,
+            analysis,
+            analysis_acc: 0.0,
+            fx,
+            pp_pos,
+            pp_step_down,
+            pp_step_up,
+        };
         if fade_in_ms > 0 {
             m.ramp = Some(if mix { Ramp::MixIn { at: 0, len: m.samples(fade_in_ms) } } else { Ramp::In { at: 0, len: m.samples(fade_in_ms) } });
         }
@@ -478,6 +503,15 @@ impl<S: rodio::Source> Iterator for Meter<S> {
                 }
                 Ramp::Out { at, .. } | Ramp::MixOut { at, .. } => *at += 1,
             }
+        }
+        if self.status.pp_paused.load(Ordering::Relaxed) {
+            self.pp_pos = (self.pp_pos - self.pp_step_down).max(0.0);
+        } else if self.pp_pos < 1.0 {
+            self.pp_pos = (self.pp_pos + self.pp_step_up).min(1.0);
+        }
+        if self.pp_pos < 1.0 {
+            let ease = 0.5 - 0.5 * (self.pp_pos * std::f32::consts::PI).cos();
+            s *= ease * ease;
         }
         self.acc += s * s;
         self.n += 1;
@@ -954,33 +988,11 @@ fn run(
     // Dev hook: YTM_DEVICE_LOST=<secs> acts as if the output device disconnected that
     // long into the first song (the error callback firing for a device that's gone).
     let mut dev_lost = std::env::var("YTM_DEVICE_LOST").ok().and_then(|v| v.parse::<f32>().ok()).map(Duration::from_secs_f32);
-    #[derive(Clone, Copy)]
-    struct PlayPauseRamp {
-        pausing: bool,
-        started: Instant,
-        duration: Duration,
-        from: f32,
-    }
-    impl PlayPauseRamp {
-        fn progress(&self) -> f32 {
-            (self.started.elapsed().as_secs_f32() / self.duration.as_secs_f32()).clamp(0.0, 1.0)
-        }
-        fn factor(&self) -> f32 {
-            let t = self.progress();
-            let ease = 0.5 - 0.5 * (t * std::f32::consts::PI).cos();
-            if self.pausing {
-                self.from * (1.0 - ease).powi(2)
-            } else {
-                let rise = 1.0 - (1.0 - ease).powi(2);
-                self.from + (1.0 - self.from) * rise
-            }
-        }
-    }
-    let mut pp_ramp: Option<PlayPauseRamp> = None;
+    let mut pause_at: Option<Instant> = None;
     loop {
-        // Poll fast during Play/Pause fades (~120 Hz), 100 ms while playing, idle otherwise.
-        let timeout = if pp_ramp.is_some() {
-            Duration::from_millis(8)
+        // Poll at 20 ms while waiting for the per-sample pause fade to reach silence, 100 ms while playing, idle otherwise.
+        let timeout = if let Some(deadline) = pause_at {
+            deadline.saturating_duration_since(Instant::now()).min(Duration::from_millis(20))
         } else if (current != 0 || !fading.is_empty()) && !player.is_paused() {
             Duration::from_millis(100)
         } else {
@@ -988,7 +1000,8 @@ fn run(
         };
         match rx.recv_timeout(timeout) {
             Ok(AudioCmd::Start { generation, decoder, shared: s, at }) => {
-                pp_ramp = None;
+                pause_at = None;
+                status.pp_paused.store(false, Ordering::Relaxed);
                 if generation != status.wanted_gen.load(Ordering::Relaxed) {
                     log::debug!("audio: dropping stale generation {generation}");
                     continue;
@@ -1057,13 +1070,8 @@ fn run(
                 status.playing.store(false, Ordering::Relaxed);
                 wake();
                 if !player.is_paused() {
-                    let from = pp_ramp.map_or(1.0, |r| r.factor());
-                    pp_ramp = Some(PlayPauseRamp {
-                        pausing: true,
-                        started: Instant::now(),
-                        duration: Duration::from_millis(250),
-                        from,
-                    });
+                    status.pp_paused.store(true, Ordering::Relaxed);
+                    pause_at = Some(Instant::now() + Duration::from_millis(215));
                 }
             }
             Ok(AudioCmd::Resume) => {
@@ -1073,26 +1081,12 @@ fn run(
                     if output.sink.is_none() || output.default_changed() {
                         output.open(tx.clone(), &status);
                     }
-                    let was_paused = player.is_paused();
-                    if was_paused {
-                        player.set_volume(0.0);
-                        for f in &fading {
-                            f.player.set_volume(0.0);
-                        }
+                    pause_at = None;
+                    status.pp_paused.store(false, Ordering::Relaxed);
+                    if player.is_paused() {
                         player.play();
                         fading.iter().for_each(|f| f.player.play());
                     }
-                    let from = if was_paused { 0.0 } else { pp_ramp.map_or(1.0, |r| r.factor()) };
-                    pp_ramp = if from < 0.999 {
-                        Some(PlayPauseRamp {
-                            pausing: false,
-                            started: Instant::now(),
-                            duration: Duration::from_millis(220),
-                            from,
-                        })
-                    } else {
-                        None
-                    };
                     status.playing.store(true, Ordering::Relaxed);
                     wake();
                 }
@@ -1221,8 +1215,7 @@ fn run(
                 }
             }
             Ok(AudioCmd::Volume(v)) => {
-                let k = pp_ramp.map_or(1.0, |r| r.factor());
-                let v = slider_gain(&status, v) * k;
+                let v = slider_gain(&status, v);
                 player.set_volume(v * norm_gain(&status, shared.as_deref()));
                 for f in &fading {
                     f.player.set_volume(v * norm_gain(&status, f.shared.as_deref()));
@@ -1232,25 +1225,12 @@ fn run(
             Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return,
         }
 
-        if let Some(r) = pp_ramp {
-            let base = slider_gain(&status, f32::from_bits(status.volume.load(Ordering::Relaxed)));
-            if r.progress() >= 1.0 {
-                if r.pausing {
-                    player.pause();
-                    fading.iter().for_each(|f| f.player.pause());
-                }
-                player.set_volume(base * norm_gain(&status, shared.as_deref()));
-                for f in &fading {
-                    f.player.set_volume(base * norm_gain(&status, f.shared.as_deref()));
-                }
-                pp_ramp = None;
-            } else {
-                let k = r.factor();
-                player.set_volume(base * k * norm_gain(&status, shared.as_deref()));
-                for f in &fading {
-                    f.player.set_volume(base * k * norm_gain(&status, f.shared.as_deref()));
-                }
-            }
+        if let Some(deadline) = pause_at
+            && Instant::now() >= deadline
+        {
+            player.pause();
+            fading.iter().for_each(|f| f.player.pause());
+            pause_at = None;
         }
 
         if current != 0 && dev_lost.is_some_and(|at| offset + player.get_pos() >= at) {

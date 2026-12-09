@@ -2402,6 +2402,7 @@ fn settings_body(app: &mut App, ui: &mut Ui) {
     settings_card(ui, |ui| network(app, ui));
     super::transfer::settings_section(app, ui);
     settings_shortcuts(ui);
+    settings_debug(app, ui);
 }
 
 fn settings_updates(app: &mut App, ui: &mut Ui) {
@@ -3322,6 +3323,49 @@ fn settings_shortcuts(ui: &mut Ui) {
                     x = plus.left() - 6.0;
                 }
             }
+        }
+    });
+}
+
+/// Settings › Diagnostics & Debug: recent errors/toasts and log file helpers.
+fn settings_debug(app: &mut App, ui: &mut Ui) {
+    section_label(ui, "Diagnostics & Debug", None);
+    settings_card(ui, |ui| {
+        let log_path = app.backend.data_dir().join("ytm-rs.log");
+        setting_row(ui, "Debug log", Some(&log_path.display().to_string()), |ui| {
+            ui.horizontal(|ui| {
+                if ui.button("Copy ytm-rs.log").clicked() {
+                    let text = std::fs::read_to_string(&log_path)
+                        .ok()
+                        .map(|s| {
+                            let lines: Vec<&str> = s.lines().collect();
+                            let start = lines.len().saturating_sub(120);
+                            lines[start..].join("\n")
+                        })
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| "Log file is empty or only written in release builds.".to_owned());
+                    ui.ctx().copy_text(text);
+                    app.toast("Copied ytm-rs.log tail to clipboard");
+                }
+                if !app.debug_log.is_empty() && ui.button("Copy errors").clicked() {
+                    ui.ctx().copy_text(app.debug_log.join("\n"));
+                    app.toast("Copied session events to clipboard");
+                }
+            });
+        });
+        divider(ui);
+        if app.debug_log.is_empty() {
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new("No errors or notices recorded in this session.").font(theme::regular(13.0)).color(theme::text_dim()));
+            ui.add_space(6.0);
+        } else {
+            ui.add_space(6.0);
+            egui::ScrollArea::vertical().id_salt("settings-debug-log").max_height(150.0).show(ui, |ui| {
+                for line in app.debug_log.iter().rev().take(25) {
+                    ui.label(egui::RichText::new(line).font(egui::FontId::monospace(11.5)).color(theme::text_dim()));
+                }
+            });
+            ui.add_space(6.0);
         }
     });
 }

@@ -991,7 +991,7 @@ impl Backend {
         .await;
         res.unwrap_or_else(|e| {
             log::warn!("{what} failed: {e:#}");
-            (!quiet).then(|| Resp::Error(format!("{what} failed: {e}")))
+            (!quiet).then(|| Resp::Error(format!("{what} failed: {e:#}")))
         })
     }
 
