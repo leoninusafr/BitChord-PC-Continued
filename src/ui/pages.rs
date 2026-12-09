@@ -842,8 +842,22 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
     });
     let combined_songs: Vec<UnifiedSong<'_>> = ranked.into_iter().map(|(_, s)| s).collect();
 
-    // Combine playlists from YTM and Spotify cleanly (deduplicated by lowercase name)
-    let mut combined_playlists: Vec<Card> = yt_playlists.to_vec();
+    // Combine playlists from user library, YTM and Spotify cleanly (deduplicated by lowercase name)
+    let mut combined_playlists: Vec<Card> = Vec::new();
+    if let Some(lib) = &app.library {
+        for p in &lib.playlists {
+            let p_flat = norm_flat(&p.title);
+            let matches = !q_tokens.is_empty() && q_tokens.iter().all(|tok| p_flat.contains(tok));
+            if matches && !combined_playlists.iter().any(|c| c.title.eq_ignore_ascii_case(&p.title)) {
+                combined_playlists.push(p.clone());
+            }
+        }
+    }
+    for p in yt_playlists {
+        if !combined_playlists.iter().any(|c| c.title.eq_ignore_ascii_case(&p.title)) {
+            combined_playlists.push(p.clone());
+        }
+    }
     for sp in sp_pls {
         if !combined_playlists.iter().any(|p| p.title.eq_ignore_ascii_case(&sp.name)) {
             combined_playlists.push(Card {
@@ -916,7 +930,11 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
         _ => {
             // "All" tab: Unified Top Result + Top 4 Unified Songs, then Artists, Albums, More songs, Playlists
             ui.horizontal_top(|ui| {
-                if let Some(top) = yt_artists.first().filter(|a| !q_clean_flat.is_empty() && norm_flat(&a.title) == q_clean_flat) {
+                if let Some(top) = combined_playlists.iter().find(|p| !q_clean_flat.is_empty() && norm_flat(&p.title) == q_clean_flat) {
+                    top_result(ui, top, false, acts);
+                } else if let Some(top) = yt_artists.first().filter(|a| !q_clean_flat.is_empty() && norm_flat(&a.title) == q_clean_flat) {
+                    top_result(ui, top, false, acts);
+                } else if let Some(top) = yt_albums.first().filter(|al| !q_clean_flat.is_empty() && norm_flat(&al.title) == q_clean_flat) {
                     top_result(ui, top, false, acts);
                 } else if let Some(first_song) = combined_songs.first() {
                     let c = match first_song {
@@ -2042,7 +2060,8 @@ fn spotify_sync_tab(app: &mut App, ui: &mut Ui, _now: f64) {
                     ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
                     let label = if is_active { "Pause" } else { "Play" };
                     let glyph = if is_active { icon::PAUSE } else { icon::PLAY };
-                    if pill(ui, label, Some(glyph), true).clicked() {
+                    let pause_w = ui.painter().layout_no_wrap("Pause".to_owned(), theme::semibold(14.0), Color32::PLACEHOLDER).size().x + 24.0 + 36.0;
+                    if widgets::pill_min_w(ui, label, Some(glyph), true, pause_w).clicked() {
                         if is_active {
                             app.actions.push(Action::TogglePlay);
                         } else if let Some(p) = &playlist {
