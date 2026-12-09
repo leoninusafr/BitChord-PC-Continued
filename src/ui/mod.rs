@@ -623,6 +623,8 @@ pub struct App {
     pub(super) autostart: bool,
     /// Clicking × hides the window to the tray instead of quitting.
     close_to_tray: bool,
+    /// Show the Downloads tab in the left sidebar.
+    pub show_downloads: bool,
     /// Settings › Window: draw with wgpu (Vulkan) from the next start (renderer.rs).
     pub(super) wgpu_renderer: bool,
     /// The app icon (`appicon::ALL` id) shown on the window and in the tray.
@@ -815,6 +817,7 @@ impl App {
             updater: None,
             autostart: crate::autostart::is_enabled(),
             close_to_tray: get("close_to_tray").is_some_and(|v| v == "1"),
+            show_downloads: get("show_downloads").is_none_or(|v| v == "1"),
             wgpu_renderer,
             app_icon,
             tray: None,
@@ -1918,7 +1921,7 @@ impl eframe::App for App {
             };
             let collapse = shell::sidebar_collapse(self, &ctx);
             let target_w = self.sidebar_width.clamp(200.0, 420.0);
-            let is_collapsed = self.sidebar_collapsed || collapse > 0.05;
+            let is_collapsed = self.sidebar_collapsed || collapse > 0.002;
             let current_w = if is_collapsed {
                 shell::RAIL_W + (target_w - shell::RAIL_W) * (1.0 - collapse)
             } else {
@@ -2171,6 +2174,7 @@ impl eframe::App for App {
             self.good_window = Some(w);
         }
         storage.set_string("close_to_tray", b(self.close_to_tray));
+        storage.set_string("show_downloads", b(self.show_downloads));
         storage.set_string("sidebar_collapsed", b(self.sidebar_collapsed));
         // The sidebar's playlist order, completed with any playlist that appeared since
         // it was last changed (so a drag can place them all).

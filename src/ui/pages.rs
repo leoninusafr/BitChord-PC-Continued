@@ -217,7 +217,8 @@ fn circle_action(ui: &mut Ui, glyph: CircleGlyph, name: &str, active: bool) -> e
 fn play_pill(ui: &mut Ui, acts: &mut Vec<Action>, target: &Target, tracks: &[Track]) {
     let active = widgets::active_state(ui, target);
     let (label, glyph) = if active == Some(true) { ("Pause", icon::PAUSE) } else { ("Play", icon::PLAY) };
-    if pill(ui, label, Some(glyph), true).clicked() {
+    let pause_w = ui.painter().layout_no_wrap("Pause".to_owned(), theme::semibold(14.0), Color32::PLACEHOLDER).size().x + 24.0 + 36.0;
+    if widgets::pill_min_w(ui, label, Some(glyph), true, pause_w).clicked() {
         if active.is_some() {
             acts.push(Action::TogglePlay);
         } else if !tracks.is_empty() {
@@ -1625,6 +1626,14 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
             && pill(ui, "Radio", Some(icon::RADIO), false).clicked() {
                 acts.push(Action::Radio(first.clone()));
             }
+        let is_following = app.followed_artists.contains(&name);
+        if pill(ui, if is_following { "Following" } else { "Follow" }, None, is_following).clicked() {
+            if is_following {
+                app.followed_artists.remove(&name);
+            } else {
+                app.followed_artists.insert(name.clone());
+            }
+        }
         if is_blocked
             && pill(ui, "Unblock", None, false).clicked() {
                 acts.push(Action::UnblockArtist(id.to_owned()));
@@ -2383,7 +2392,7 @@ fn settings_body(app: &mut App, ui: &mut Ui) {
     settings_account(app, ui);
     settings_playback(app, ui);
     settings_equalizer(app, ui);
-    settings_downloads(ui);
+    settings_downloads(app, ui);
     settings_lyrics(app, ui);
     settings_artists(app, ui);
     settings_appearance(app, ui);
@@ -2897,7 +2906,7 @@ fn live_sources(app: &App) -> String {
 }
 
 /// Settings › Downloads.
-fn settings_downloads(ui: &mut Ui) {
+fn settings_downloads(app: &mut App, ui: &mut Ui) {
     section_label(ui, "Downloads", None);
     ui.label(
         RichText::new("Download songs from their menu. They're saved at the best quality your account gets, tagged with their cover art, and play from the file, even offline.")
@@ -2906,6 +2915,10 @@ fn settings_downloads(ui: &mut Ui) {
     );
     ui.add_space(12.0);
     settings_card(ui, |ui| {
+        setting_row(ui, "Show Downloads in sidebar", Some("Hide the Downloads tab in the left sidebar if you don't use offline downloads on this device."), |ui| {
+            toggle(ui, &mut app.show_downloads, "Show Downloads in sidebar");
+        });
+        divider(ui);
         let folder = crate::downloads::folder().display().to_string();
         setting_row(ui, "Download folder", Some(&folder), |ui| {
             if pill(ui, "Change", None, false).clicked() {

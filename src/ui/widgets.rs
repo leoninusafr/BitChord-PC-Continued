@@ -308,10 +308,16 @@ pub fn icon_button(ui: &mut Ui, glyph: char, size: f32, name: &str, active: bool
 
 /// Rounded pill button. `primary` = white with dark text (YouTube Music's Play button).
 pub fn pill(ui: &mut Ui, label: &str, glyph: Option<char>, primary: bool) -> Response {
+    pill_min_w(ui, label, glyph, primary, 0.0)
+}
+
+pub fn pill_min_w(ui: &mut Ui, label: &str, glyph: Option<char>, primary: bool, min_w: f32) -> Response {
     // Laid out once; the colour is given when it's painted.
     let text = ui.painter().layout_no_wrap(label.to_owned(), theme::semibold(14.0), Color32::PLACEHOLDER);
     let icon_w = if glyph.is_some() { 24.0 } else { 0.0 };
-    let (rect, resp) = ui.allocate_exact_size(vec2(text.size().x + icon_w + 36.0, 38.0), Sense::click());
+    let content_w = text.size().x + icon_w;
+    let total_w = (content_w + 36.0).max(min_w);
+    let (rect, resp) = ui.allocate_exact_size(vec2(total_w, 38.0), Sense::click());
     let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
     let pressed = resp.is_pointer_button_down_on();
     let h = crate::glass::spring_val(ui.ctx(), resp.id.with("h"), if resp.hovered() { 1.0 } else { 0.0 }, crate::glass::Tuning::SNAP);
@@ -329,7 +335,7 @@ pub fn pill(ui: &mut Ui, label: &str, glyph: Option<char>, primary: bool) -> Res
     } else {
         ui.painter().rect_filled(r, 19.0, fill);
     }
-    let mut x = r.left() + 18.0;
+    let mut x = r.center().x - content_w / 2.0;
     if let Some(g) = glyph {
         if g == icon::PLAY || g == icon::PAUSE {
             play_pause_glyph(ui, pos2(x + 8.0, r.center().y), 6.5, fg, g == icon::PAUSE);

@@ -966,9 +966,10 @@ fn run(
             let t = self.progress();
             let ease = 0.5 - 0.5 * (t * std::f32::consts::PI).cos();
             if self.pausing {
-                self.from * (1.0 - ease)
+                self.from * (1.0 - ease).powi(2)
             } else {
-                self.from + (1.0 - self.from) * ease
+                let rise = 1.0 - (1.0 - ease).powi(2);
+                self.from + (1.0 - self.from) * rise
             }
         }
     }
@@ -1056,7 +1057,7 @@ fn run(
                     pp_ramp = Some(PlayPauseRamp {
                         pausing: true,
                         started: Instant::now(),
-                        duration: Duration::from_millis(180),
+                        duration: Duration::from_millis(250),
                         from,
                     });
                 }
@@ -1082,7 +1083,7 @@ fn run(
                         Some(PlayPauseRamp {
                             pausing: false,
                             started: Instant::now(),
-                            duration: Duration::from_millis(160),
+                            duration: Duration::from_millis(220),
                             from,
                         })
                     } else {

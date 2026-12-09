@@ -159,9 +159,12 @@ pub const RAIL_W: f32 = 76.0;
 
 /// How collapsed the sidebar is, 0 (full) to 1 (icon rail), eased over the toggle.
 pub fn sidebar_collapse(app: &App, ctx: &egui::Context) -> f32 {
-    let t = ctx.animate_bool_with_time(egui::Id::unique("sidebar-collapse"), app.sidebar_collapsed, 0.28 * theme::SPEED);
-    // Ease in-out: starts and lands gently in both directions.
-    t * t * (3.0 - 2.0 * t)
+    crate::glass::spring_val(
+        ctx,
+        egui::Id::unique("sidebar-collapse"),
+        if app.sidebar_collapsed { 1.0 } else { 0.0 },
+        crate::glass::Tuning::SMOOTH,
+    )
 }
 
 /// The small chevron pair that walks the page history, on the logo's line at the rail's
@@ -324,7 +327,9 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     nav(ui, glyphs::HOME, APPLE, "Home", Page::Home, p == Page::Home, false, &mut go_to);
     nav(ui, glyphs::LIBRARY, APPLE, "Library", Page::Library(LibTab::Playlists), matches!(p, Page::Library(LibTab::Playlists)), false, &mut go_to);
     nav(ui, glyphs::HEART, APPLE, "Liked Songs", Page::Library(LibTab::Songs), matches!(p, Page::Library(LibTab::Songs)), liked_active, &mut go_to);
-    nav(ui, glyphs::DOWNLOAD, APPLE, "Downloads", Page::Downloads, p == Page::Downloads, false, &mut go_to);
+    if app.show_downloads {
+        nav(ui, glyphs::DOWNLOAD, APPLE, "Downloads", Page::Downloads, p == Page::Downloads, false, &mut go_to);
+    }
 
     ui.add_space(8.0);
     let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
