@@ -903,3 +903,16 @@ fn visuals() -> egui::Visuals {
     v
 }
 
+/// Update text-selection highlight and cursor to match the current accent color while
+/// keeping selected text readable on both dark and light surfaces.
+pub fn apply_selection(ctx: &egui::Context, accent: Color32) {
+    let is_light = light();
+    let bg_alpha = if is_light { 0.35 } else { 0.42 };
+    let lum = 0.2126 * accent.r() as f32 + 0.7152 * accent.g() as f32 + 0.0722 * accent.b() as f32;
+    let stroke_color = if is_light && lum > 170.0 { Color32::from_rgb(48, 48, 54) } else { accent };
+    let theme = if is_light { egui::Theme::Light } else { egui::Theme::Dark };
+    ctx.style_mut_of(theme, |s| {
+        s.visuals.selection.bg_fill = with_alpha(accent, bg_alpha);
+        s.visuals.selection.stroke = egui::Stroke::new(1.5, stroke_color);
+    });
+}

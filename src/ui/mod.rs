@@ -1894,6 +1894,7 @@ impl eframe::App for App {
         }
         let accent = self.accent_color();
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique("accent"), accent));
+        theme::apply_selection(&ctx, accent);
         if let Some(sp_arts) = self.spotify_playlist_art_map() {
             ctx.data_mut(|d| d.insert_temp(widgets::sp_playlist_arts_id(), sp_arts));
         }
