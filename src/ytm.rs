@@ -545,10 +545,20 @@ pub async fn playlist(api: &Api, id: &str, auth: bool, limit: Option<usize>) -> 
 /// A playlist's first page (about 100 songs), the next page's token, and how many
 /// songs to stop at: `limit` (`None`: all), or fewer when the header says so.
 pub async fn playlist_start(api: &Api, id: &str, auth: bool, limit: Option<usize>) -> anyhow::Result<(Collection, Option<String>, usize)> {
-    let v = api.call("browse", json!({ "browseId": format!("VL{id}") }), auth).await?;
-    let Some((mut pl, token, count)) = parse_playlist(&v, id) else {
+    let mut parsed = None;
+    for attempt in 0..3 {
+        let v = api.call("browse", json!({ "browseId": format!("VL{id}") }), auth).await?;
+        if let Some(res) = parse_playlist(&v, id) {
+            parsed = Some(res);
+            break;
+        }
         // A session Google has revoked still gets answers, just signed-out ones.
         anyhow::ensure!(!(auth && api.account().is_some() && crate::ytmapi::logged_out(&v)), "Your YouTube sign-in has expired");
+        if attempt < 2 {
+            tokio::time::sleep(std::time::Duration::from_millis(450 * (attempt + 1))).await;
+        }
+    }
+    let Some((mut pl, token, count)) = parsed else {
         anyhow::bail!("YouTube Music returned an empty playlist");
     };
     // Mixes (RD…) continue without end: stop at the length the header gives, or at 500.

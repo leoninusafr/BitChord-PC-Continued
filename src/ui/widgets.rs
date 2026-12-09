@@ -56,7 +56,7 @@ pub fn galley_wrapped(
 ) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::simple(text.to_owned(), font.clone(), color, width.max(10.0));
     job.wrap.max_rows = rows;
-    job.wrap.break_anywhere = false;
+    job.wrap.break_anywhere = rows == 1;
     job.wrap.overflow_character = Some('…');
     let g = ui.fonts_mut(|f| f.layout_job(job.clone()));
     if !crate::bidi::has_rtl(text) {
@@ -82,9 +82,11 @@ pub fn galley_wrapped(
 }
 
 pub fn text_at(ui: &Ui, pos: Pos2, text: &str, font: egui::FontId, color: Color32, width: f32) -> Rect {
-    let g = galley(ui, text, font, color, width);
-    let rect = Rect::from_min_size(pos, g.size());
-    ui.painter().galley(pos, g, color);
+    let w = width.max(10.0);
+    let g = galley(ui, text, font, color, w);
+    let rect = Rect::from_min_size(pos, vec2(g.size().x.min(w), g.size().y));
+    let clip = Rect::from_min_size(pos, vec2(w, g.size().y + 4.0)).intersect(ui.clip_rect());
+    ui.painter().with_clip_rect(clip).galley(pos, g, color);
     rect
 }
 

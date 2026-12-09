@@ -454,7 +454,23 @@ impl App {
                 }
             }
             Resp::LikedMany { video_ids, failed, like } => self.on_liked_many(video_ids, failed, like),
-            Resp::PlaylistCreated { id, songs } => {
+            Resp::PlaylistCreated { id, title, songs } => {
+                self.bump_playlist_mru(&id);
+                if let Some(lib) = &mut self.library
+                    && !lib.playlists.iter().any(|c| matches!(&c.target, crate::model::Target::Playlist(pid) if pid == &id))
+                {
+                    lib.playlists.insert(
+                        0,
+                        crate::model::Card {
+                            title: title.clone(),
+                            subtitle: if songs == 1 { "1 song".to_owned() } else { format!("{songs} songs") },
+                            thumbs: Vec::new(),
+                            target: crate::model::Target::Playlist(id.clone()),
+                            round: false,
+                            links: Vec::new(),
+                        },
+                    );
+                }
                 self.request_library();
                 self.toast(match songs {
                     0 => "Playlist created".to_owned(),
@@ -463,7 +479,12 @@ impl App {
                 });
                 self.go(Page::Playlist(id));
             }
-            Resp::PlaylistChanged { id, message } => self.on_playlist_changed(id, message),
+            Resp::PlaylistChanged { id, message } => {
+                if message == "Added to playlist" {
+                    self.bump_playlist_mru(&id);
+                }
+                self.on_playlist_changed(id, message);
+            }
             Resp::Collaboration(c) => {
                 if let Some(Dialog::Collaborate { id, info, busy, .. }) = &mut self.dialog
                     && *id == c.playlist_id

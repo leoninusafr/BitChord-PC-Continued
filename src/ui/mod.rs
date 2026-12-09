@@ -654,6 +654,7 @@ pub struct App {
     pub spotify_cache: Arc<std::sync::Mutex<std::collections::HashMap<String, Track>>>,
     pub bg_actions: Arc<std::sync::Mutex<Vec<Action>>>,
     pub blocked_tracks: std::collections::HashMap<String, crate::model::BlockedTrack>,
+    pub playlist_mru: Vec<String>,
     pub blocked_artists: std::collections::HashMap<String, crate::model::BlockedArtist>,
     pub spotify_search: Option<(String, Vec<crate::transfer::spotify::Track>, Vec<crate::transfer::spotify::Entry>)>,
     pub playlist_recs: std::collections::HashMap<String, Vec<Track>>,
@@ -954,6 +955,7 @@ impl App {
             spotify_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
             bg_actions: Arc::new(Mutex::new(Vec::new())),
             blocked_tracks: get("blocked_tracks").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
+            playlist_mru: get("playlist_mru").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
             blocked_artists: get("blocked_artists").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
             spotify_search: None,
             playlist_recs: Default::default(),
@@ -1418,6 +1420,12 @@ impl App {
             self.debug_log.drain(..drain);
         }
         self.toast = Some((msg, -1.0));
+    }
+
+    pub(super) fn bump_playlist_mru(&mut self, id: &str) {
+        self.playlist_mru.retain(|p| p != id);
+        self.playlist_mru.insert(0, id.to_owned());
+        self.playlist_mru.truncate(64);
     }
 
     /// Trigger asynchronous search on Spotify catalogue (works both signed-in and anonymously).
@@ -2241,6 +2249,7 @@ impl eframe::App for App {
         storage.set_string("show_roman", b(self.show_roman));
         storage.set_string("show_trans", b(self.show_trans));
         storage.set_string("blocked_tracks", serde_json::to_string(&self.blocked_tracks).unwrap_or_default());
+        storage.set_string("playlist_mru", serde_json::to_string(&self.playlist_mru).unwrap_or_default());
         storage.set_string("blocked_artists", serde_json::to_string(&self.blocked_artists).unwrap_or_default());
         let qsrc = match &self.queue_source {
             Some(Target::Playlist(id)) => format!("playlist:{id}"),

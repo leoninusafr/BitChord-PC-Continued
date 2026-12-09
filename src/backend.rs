@@ -294,7 +294,7 @@ pub enum Resp {
     LikeProgress { taken: Vec<String>, done: usize, total: usize, like: bool },
     /// The songs YouTube Music took, and the ones it refused.
     LikedMany { video_ids: Vec<String>, failed: Vec<String>, like: bool },
-    PlaylistCreated { id: String, songs: usize },
+    PlaylistCreated { id: String, title: String, songs: usize },
     PlaylistChanged { id: String, message: &'static str },
     Collaboration(ytm::Collaboration),
     /// Playback for `generation` failed before reaching the audio engine.
@@ -948,7 +948,7 @@ impl Backend {
                         [one] => ytm::create_playlist(api, &title, Some(one)).await?,
                         many => ytm::create_playlist_with(api, &title, many).await?,
                     };
-                    Resp::PlaylistCreated { id, songs: video_ids.len() }
+                    Resp::PlaylistCreated { id, title, songs: video_ids.len() }
                 }
                 Req::EditPlaylist { id, title, description, privacy } => {
                     ytm::edit_playlist(api, &id, &title, &description, privacy.as_deref()).await?;

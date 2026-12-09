@@ -48,19 +48,36 @@ impl App {
                         ui.add_space(6.0);
                         pages::divider(ui);
                         ui.add_space(6.0);
-                        let cards = self.library.as_ref().map(|l| l.playlists.clone()).unwrap_or_default();
-                        egui::ScrollArea::vertical().max_height(340.0).auto_shrink([false, true]).show(ui, |ui| {
-                            for card in cards {
-                                if let Target::Playlist(id) = card.target {
-                                    if !id.starts_with("PL") { continue; }
-                                    if dialog_row(ui, Some(&card.thumbs), None, &card.title) {
-                                        let video_ids = tracks.iter().map(|t| t.id.clone()).collect();
-                                        self.backend.request(Req::AddToPlaylist { playlist_id: id, video_ids });
-                                        done = true;
-                                    }
-                                }
+                        let mut cards = self.library.as_ref().map(|l| l.playlists.clone()).unwrap_or_default();
+                        cards.sort_by_key(|c| {
+                            if let Target::Playlist(id) = &c.target {
+                                self.playlist_mru.iter().position(|m| m == id).unwrap_or(usize::MAX)
+                            } else {
+                                usize::MAX
                             }
                         });
+                        let avail_r = ui.max_rect();
+                        let sb_rect = egui::Rect::from_min_max(
+                            egui::pos2(avail_r.right() + 9.0, avail_r.top()),
+                            egui::pos2(avail_r.right() + 17.0, avail_r.bottom()),
+                        );
+                        egui::ScrollArea::vertical()
+                            .id_salt("pick-playlist-scroll")
+                            .max_height(340.0)
+                            .auto_shrink([false, true])
+                            .scroll_bar_rect(sb_rect)
+                            .show(ui, |ui| {
+                                for card in cards {
+                                    if let Target::Playlist(id) = card.target {
+                                        if !id.starts_with("PL") { continue; }
+                                        if dialog_row(ui, Some(&card.thumbs), None, &card.title) {
+                                            let video_ids = tracks.iter().map(|t| t.id.clone()).collect();
+                                            self.backend.request(Req::AddToPlaylist { playlist_id: id, video_ids });
+                                            done = true;
+                                        }
+                                    }
+                                }
+                            });
                     }
                     Dialog::NewPlaylist { title, tracks } => {
                         let name = text_field(ui, "Name", title, false, "My playlist");
