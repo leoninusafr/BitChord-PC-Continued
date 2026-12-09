@@ -467,12 +467,10 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
     };
     let pos = app.seek_drag.unwrap_or(smooth).min(total.max(0.0));
     let hit = Rect::from_min_size(pos2(x0, info_y + 55.0), vec2(w, 16.0));
-    // Held for the handoff's first half: its last stretch is where the pointer is,
-    // and seeking the queue's song from here would cut the mix.
-    let sresp = ui.interact(hit, ui.scope_id().with("np-seek"), if held { Sense::hover() } else { Sense::click_and_drag() });
-    let sresp = if total > 0.0 && !held { sresp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { sresp };
-    sresp.widget_info(|| egui::WidgetInfo::slider(total > 0.0 && !held, pos as f64, "Seek"));
-    let focus = theme::anim_bool(ui.ctx(), "np-seek-h", total > 0.0 && !held && (sresp.hovered() || sresp.dragged()), 0.18);
+    let sresp = ui.interact(hit, ui.scope_id().with("np-seek"), Sense::click_and_drag());
+    let sresp = if total > 0.0 { sresp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { sresp };
+    sresp.widget_info(|| egui::WidgetInfo::slider(total > 0.0, pos as f64, "Seek"));
+    let focus = theme::anim_bool(ui.ctx(), "np-seek-h", total > 0.0 && (sresp.hovered() || sresp.dragged()), 0.18);
     let thick = 4.0 + 4.0 * focus;
     let bar = Rect::from_min_max(pos2(x0, hit.center().y - thick / 2.0), pos2(x0 + w, hit.center().y + thick / 2.0));
     ui.painter().rect_filled(bar, thick / 2.0, Color32::from_white_alpha(38));

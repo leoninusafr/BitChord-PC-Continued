@@ -1835,10 +1835,10 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let sx1 = mid + seek_w / 2.0;
 
     let seek_hit = Rect::from_min_max(pos2(sx0, sy - 8.0), pos2(sx1, sy + 8.0));
-    let sresp = ui.interact(seek_hit, ui.scope_id().with("bar-seek"), if held { Sense::hover() } else { Sense::click_and_drag() });
-    let sresp = if total > 0.0 && !held { sresp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { sresp };
-    sresp.widget_info(|| egui::WidgetInfo::slider(total > 0.0 && !held, pos as f64, "Seek"));
-    let active_seek = total > 0.0 && !held && (sresp.hovered() || sresp.dragged());
+    let sresp = ui.interact(seek_hit, ui.scope_id().with("bar-seek"), Sense::click_and_drag());
+    let sresp = if total > 0.0 { sresp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { sresp };
+    sresp.widget_info(|| egui::WidgetInfo::slider(total > 0.0, pos as f64, "Seek"));
+    let active_seek = total > 0.0 && (sresp.hovered() || sresp.dragged());
     let focus = crate::glass::spring_val(&ctx, "bar-seek-h", if active_seek { 1.0 } else { 0.0 }, crate::glass::Tuning::SNAP).clamp(0.0, 1.0);
     let thick = 4.0 + 4.0 * focus;
     let line_r = Rect::from_min_max(pos2(sx0, sy - thick / 2.0), pos2(sx1, sy + thick / 2.0));

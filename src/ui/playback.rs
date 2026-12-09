@@ -465,6 +465,12 @@ impl App {
         if self.jam.guest() {
             return jam::request(self, crate::jam::Cmd::Prev);
         }
+        if self.mix_hold().is_some() {
+            self.mix_from = None;
+            self.queue.back();
+            self.play_current_at(Duration::ZERO, false);
+            return;
+        }
         if self.audio.status.position() > Duration::from_secs(3) {
             self.seek_to(Duration::ZERO);
             return;
@@ -477,7 +483,11 @@ impl App {
     }
 
     pub(super) fn seek_to(&mut self, at: Duration) {
-        if self.resume_at.is_some() {
+        if self.mix_hold().is_some() {
+            self.mix_from = None;
+            self.queue.back();
+            self.play_current_at(at, false);
+        } else if self.resume_at.is_some() {
             // Restored but not loaded yet (nothing for the player to seek): move the start point instead.
             self.resume_at = Some(at);
             self.audio.status.position_ms.store(at.as_millis() as u64, Ordering::Relaxed);
