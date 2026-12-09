@@ -7,7 +7,7 @@
 
 #define AppName "BitChord"
 #ifndef AppVersion
-  #define AppVersion "2.3.69"
+  #define AppVersion "2.3.70"
 #endif
 #define AppExe "bitchord.exe"
 #ifdef Arm64

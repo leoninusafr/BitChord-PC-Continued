@@ -33,8 +33,15 @@ impl App {
                 AudioEvent::Finished { generation } if generation == self.generation => {
                     if self.queue.repeat == Repeat::One {
                         self.play_current();
+                    } else if !self.queue.advance() {
+                        // Queue ended with Repeat::Off: reset to 0:00 ready-to-replay so Play,
+                        // Seek, Prev, and re-enabling Autoplay all work cleanly.
+                        self.audio.send(AudioCmd::Stop);
+                        self.audio.status.position_ms.store(0, std::sync::atomic::Ordering::Relaxed);
+                        self.resume_at = Some(Duration::ZERO);
+                        self.resume_counts = true;
                     } else {
-                        self.next();
+                        self.play_current();
                     }
                 }
                 AudioEvent::Finished { .. } => {}

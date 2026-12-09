@@ -453,6 +453,9 @@ impl App {
             return jam::request(self, crate::jam::Cmd::Skip);
         }
         if !self.queue.advance() {
+            if self.autoplay && !self.radio_pending {
+                self.top_up();
+            }
             return;
         }
         self.play_current();
@@ -468,6 +471,8 @@ impl App {
         }
         if self.queue.back() {
             self.play_current();
+        } else if self.queue.index.is_some() {
+            self.play_current_at(Duration::ZERO, true);
         }
     }
 

@@ -2214,6 +2214,8 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
         });
         if prev_auto && !app.autoplay {
             app.queue.clear_radio_tail();
+        } else if !prev_auto && app.autoplay && app.queue.at_end() {
+            app.top_up();
         }
         ui.add_space(8.0);
         let pitch = widgets::ROW_H + ui.spacing().item_spacing.y;
