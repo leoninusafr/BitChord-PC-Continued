@@ -216,7 +216,7 @@ pub fn linked_text(
         let resp = ui.interact(r, ui.scope_id().with(("artist-link", text, i, pos.x as i32, pos.y as i32)), Sense::click());
         let resp = named(resp, &l.name).on_hover_cursor(egui::CursorIcon::PointingHand);
         if resp.hovered() {
-            ui.painter().hline(r.x_range(), r.bottom() + 1.5, egui::Stroke::new(1.0, color));
+            ui.painter().hline(r.x_range(), r.bottom() - 1.0, egui::Stroke::new(1.0, color));
         }
         if resp.clicked() {
             acts.push(Action::Open(Target::Artist(id.clone())));

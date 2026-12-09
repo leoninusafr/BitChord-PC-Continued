@@ -1258,6 +1258,32 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                         acts.push(Action::ToggleShuffle);
                     }
                 }
+                if let Some(sid) = save_id.clone() {
+                    let tip = if saved { "Remove from library" } else { "Save to library" };
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::click());
+                    let resp = named(resp, tip).on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
+                    let press = if resp.is_pointer_button_down_on() { 18.3 } else { 19.0 };
+                    let green = Color32::from_rgb(30, 215, 96);
+                    let bg = if saved {
+                        Color32::from_rgba_unmultiplied(30, 215, 96, (34.0 + 22.0 * h) as u8)
+                    } else {
+                        theme::glass(0.10 + 0.09 * h)
+                    };
+                    ui.painter().circle_filled(rect.center(), press, bg);
+                    if saved {
+                        widgets::icon_at(ui, rect.center(), icon::CHECK, 16.0, green);
+                    } else {
+                        let col = theme::lerp_color(theme::text_dim(), theme::text(), h);
+                        let stroke = egui::Stroke::new(1.8, col);
+                        let c = rect.center();
+                        ui.painter().line_segment([pos2(c.x - 6.0, c.y), pos2(c.x + 6.0, c.y)], stroke);
+                        ui.painter().line_segment([pos2(c.x, c.y - 6.0), pos2(c.x, c.y + 6.0)], stroke);
+                    }
+                    if resp.clicked() {
+                        acts.push(Action::SaveCollection(sid, !saved));
+                    }
+                }
                 if circle_action(ui, CircleGlyph::Char(icon::SEARCH), "Search in this list", filter_on).clicked() {
                     toggle_search = true;
                 }
@@ -1611,25 +1637,30 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Top songs").font(theme::bold(24.0)).color(theme::text()));
             ui.add_space(12.0);
-            ui.allocate_ui_with_layout(vec2(190.0, 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut art_filter)
-                        .hint_text("Filter songs…")
-                        .desired_width(175.0),
-                );
-            });
+            let (f_rect, _) = ui.allocate_exact_size(vec2(210.0, 32.0), Sense::hover());
+            ui.painter().rect_filled(f_rect, 16.0, theme::glass(0.08));
+            widgets::icon_at(ui, pos2(f_rect.left() + 16.0, f_rect.center().y), icon::SEARCH, 14.0, theme::text_dim());
+            let f_inner = Rect::from_min_max(pos2(f_rect.left() + 30.0, f_rect.top() + 3.0), pos2(f_rect.right() - 12.0, f_rect.bottom() - 3.0));
+            ui.put(
+                f_inner,
+                egui::TextEdit::singleline(&mut art_filter)
+                    .hint_text(egui::RichText::new("Filter songs…").color(theme::text_faint()))
+                    .font(theme::regular(13.5))
+                    .frame(egui::Frame::NONE)
+                    .align(egui::Align2::LEFT_CENTER)
+                    .desired_width(f_inner.width()),
+            );
             ui.data_mut(|d| d.insert_temp(filter_key, art_filter.clone()));
             if let Some(pl) = &a.top_playlist {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if pill(ui, "Show all", None, false).clicked() {
+                    if pill(ui, "Open playlist", None, false).clicked() {
                         acts.push(Action::Open(Target::Playlist(pl.clone())));
                     }
                 });
             }
         });
         ui.add_space(12.0);
-        let expand_id = egui::Id::unique(("artist-top-expanded", id));
-        let mut expanded = ui.data(|d| d.get_temp::<bool>(expand_id).unwrap_or(false));
+        let mut expanded = app.artist_top_expanded.as_deref() == Some(id);
         let needle = art_filter.trim().to_lowercase();
         let shown_songs: Vec<(usize, &Track)> = top
             .iter()
@@ -1652,7 +1683,7 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
             };
             if pill(ui, &label, None, false).clicked() {
                 expanded = !expanded;
-                ui.data_mut(|d| d.insert_temp(expand_id, expanded));
+                app.artist_top_expanded = expanded.then(|| id.to_owned());
             }
         }
     }

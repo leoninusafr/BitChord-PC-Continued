@@ -453,6 +453,8 @@ pub struct App {
     // visuals
     art_key: Option<String>,
     art_changed: f64,
+    /// Artist page whose "Top songs" list is currently expanded (reset on navigation).
+    pub artist_top_expanded: Option<String>,
     /// Cached artist pages keyed by channel id (instant revisit + "About the artist" card).
     artist_cache: std::collections::HashMap<String, ArtistPage>,
     /// Artist summary requests already in flight.
@@ -849,6 +851,7 @@ impl App {
             radio_pending: false,
             seek_drag: None,
             art_key: None,
+            artist_top_expanded: None,
             artist_cache: Default::default(),
             artist_waiting: Default::default(),
             apple_artists: Default::default(),
@@ -1165,6 +1168,7 @@ impl App {
     /// showing the cached copy meanwhile.
     fn page_loaded(&mut self) {
         self.page_changed = -1.0; // stamped with the frame time on the next pass
+        self.artist_top_expanded = None;
         // The search box holds the query of the search page you're on, and is empty elsewhere.
         self.search_synced = match &self.page {
             Page::Search(q) => q.clone(),

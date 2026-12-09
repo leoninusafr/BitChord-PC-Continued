@@ -177,7 +177,7 @@ fn details_content(app: &mut App, ui: &mut Ui) {
                     let a_color = theme::lerp_color(theme::text_dim(), Color32::WHITE, ah);
                     ui.painter().galley(a_rect.left_top(), galley, a_color);
                     if a_resp.hovered() {
-                        ui.painter().hline(a_rect.x_range(), a_rect.bottom() + 1.0, egui::Stroke::new(1.0, a_color));
+                        ui.painter().hline(a_rect.x_range(), a_rect.bottom() - 1.0, egui::Stroke::new(1.0, a_color));
                     }
                     if let Some(id) = &a.id {
                         if a_resp.clicked() {
@@ -356,7 +356,7 @@ fn details_content(app: &mut App, ui: &mut Ui) {
                             )
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
                             if resp.hovered() {
-                                ui.painter().hline(resp.rect.x_range(), resp.rect.bottom() - 1.0, egui::Stroke::new(1.0, theme::text()));
+                                ui.painter().hline(resp.rect.x_range(), resp.rect.bottom() - 1.0, egui::Stroke::new(1.0, theme::text_dim()));
                             }
                             if resp.clicked() {
                                 app.actions.push(Action::Open(target));

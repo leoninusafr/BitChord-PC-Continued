@@ -1674,7 +1674,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
                 let resp = ui.interact(r, ui.scope_id().with(("bar-artist", i)), Sense::click());
                 let resp = named(resp, &a.name).on_hover_cursor(egui::CursorIcon::PointingHand);
                 if resp.hovered() {
-                    ui.painter().hline(r.x_range(), r.bottom() + 1.5, egui::Stroke::new(1.0, theme::text_dim()));
+                    ui.painter().hline(r.x_range(), r.bottom() - 1.0, egui::Stroke::new(1.0, theme::text_dim()));
                 }
                 if resp.clicked() {
                     app.search_pending = false;
@@ -2164,7 +2164,7 @@ pub fn queue_drawer(app: &mut App, ui: &mut Ui) {
                         )
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                     if resp.hovered() {
-                        ui.painter().hline(resp.rect.x_range(), resp.rect.bottom() - 1.0, egui::Stroke::new(1.0, theme::text()));
+                        ui.painter().hline(resp.rect.x_range(), resp.rect.bottom() - 1.0, egui::Stroke::new(1.0, theme::text_dim()));
                     }
                     if resp.clicked() {
                         app.actions.push(Action::Open(target));
