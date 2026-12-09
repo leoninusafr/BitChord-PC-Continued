@@ -442,7 +442,6 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
 
     // Seek: a 4 px line that grows under the pointer, its times below.
     let status = app.audio.status.clone();
-    let held = hold.is_some();
     let (total, mix) = match &hold {
         Some((total, mix, _)) => (*total, *mix),
         None => {

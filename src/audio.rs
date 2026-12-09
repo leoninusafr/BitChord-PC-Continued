@@ -932,6 +932,9 @@ fn run(
     let mut fading: Vec<Fading> = Vec::new();
     // Whether `Ending` went out for this generation.
     let mut ending_sent = false;
+    // Set when the user explicitly seeks into the crossfade zone near the end
+    // of a track so we don't force an unwanted crossfade.
+    let mut skip_natural_fade = false;
     // The playing song's length. Not `status.duration()` at a handoff: the UI has
     // already put the next song's there.
     let mut length: Option<Duration> = None;
@@ -1030,6 +1033,7 @@ fn run(
                 offset = at;
                 seekable = !at.is_zero();
                 ending_sent = false;
+                skip_natural_fade = false;
                 status.playing.store(true, Ordering::Relaxed);
             }
             Ok(AudioCmd::Replace { generation, seek, decoder, at, seekable: s }) => {
@@ -1155,6 +1159,11 @@ fn run(
                 // Seeking ends a crossfade: the new song alone from here.
                 for f in &fading {
                     f.out.store(QUICK_FADE_MS, Ordering::Relaxed);
+                }
+                let crossfade = Duration::from_millis(mix_ms(&status, length) as u64);
+                skip_natural_fade = !crossfade.is_zero() && length.is_some_and(|d| pos + crossfade >= d);
+                if !skip_natural_fade {
+                    ending_sent = false;
                 }
                 // A seekable decoder already indexed the (fully downloaded) file.
                 if seekable && player.try_seek(pos).is_ok() {
@@ -1285,6 +1294,7 @@ fn run(
             // longer than the fade.
             let crossfade = Duration::from_millis(mix_ms(&status, length) as u64);
             if !ending_sent
+                && !skip_natural_fade
                 && !crossfade.is_zero()
                 && let Some(d) = length
                 && d > crossfade * 2

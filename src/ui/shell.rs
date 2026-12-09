@@ -1804,7 +1804,6 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     }
 
     // Seek / Scrubber Bar
-    let held = hold.is_some();
     let (total, mix) = match &hold {
         Some((total, mix, _)) => (*total, *mix),
         None => {
@@ -2184,6 +2183,18 @@ pub fn queue_drawer(app: &mut App, ui: &mut Ui) {
 
 /// Current track plus everything after it. Shared by the drawer and now playing.
 pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
+    if !app.queue.tracks.is_empty() {
+        let prev_auto = app.autoplay;
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut app.autoplay, "Autoplay similar songs");
+        });
+        if prev_auto && !app.autoplay {
+            app.queue.clear_radio_tail();
+        } else if !prev_auto && app.autoplay && app.queue.at_end() {
+            app.top_up();
+        }
+        ui.add_space(6.0);
+    }
     let rows = super::pages::Rows::new(app, ui.input(|i| i.time));
     let mut area = egui::ScrollArea::vertical().id_salt(("queue", salt)).auto_shrink(false);
     if salt == "drawer" && !app.fullscreen {
@@ -2213,16 +2224,6 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
             return;
         }
         let start = app.queue.index.unwrap_or(0);
-        let prev_auto = app.autoplay;
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut app.autoplay, "Autoplay similar songs");
-        });
-        if prev_auto && !app.autoplay {
-            app.queue.clear_radio_tail();
-        } else if !prev_auto && app.autoplay && app.queue.at_end() {
-            app.top_up();
-        }
-        ui.add_space(8.0);
         let pitch = widgets::ROW_H + ui.spacing().item_spacing.y;
         let accent = app.accent_color();
         let drag_id = egui::Id::unique(("queue-drag", salt));

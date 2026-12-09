@@ -710,7 +710,6 @@ fn seek_line(app: &mut App, ui: &mut Ui, r: Rect, track: Option<&crate::model::T
         Some((_, pos)) => *pos,
         None => status.position_smooth().as_secs_f32(),
     };
-    let held = hold.is_some();
     let pos = app.seek_drag.unwrap_or(smooth).min(total.max(0.0));
     // Runs the window's full width, like Apple's strip; the corner radius is small
     // enough that the bottom edge rounds it off on its own.
