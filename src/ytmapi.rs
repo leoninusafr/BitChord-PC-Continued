@@ -409,23 +409,34 @@ impl Api {
             "request": {"useSsl": true},
             "user": {"lockedSafetyMode": false},
         });
-        let mut req = crate::proxy::http()
-            .post(format!("{ORIGIN}/youtubei/v1/{endpoint}?prettyPrint=false"))
-            .header("User-Agent", webmusic::UA)
-            .header("Origin", ORIGIN)
-            .header("X-Origin", ORIGIN)
-            .header("Referer", ORIGIN)
-            .header("X-YouTube-Client-Name", "67")
-            .header("X-YouTube-Client-Version", &web.version)
-            .timeout(Duration::from_secs(15));
-        if !web.visitor_data.is_empty() {
-            req = req.header("X-Goog-Visitor-Id", &web.visitor_data);
-        }
-        req = match account {
-            Some(a) => a.sign(req, ORIGIN)?,
-            None => req.header("Cookie", CONSENT),
+        let mut attempt = 0u32;
+        let resp = loop {
+            let mut req = crate::proxy::http()
+                .post(format!("{ORIGIN}/youtubei/v1/{endpoint}?prettyPrint=false"))
+                .header("User-Agent", webmusic::UA)
+                .header("Origin", ORIGIN)
+                .header("X-Origin", ORIGIN)
+                .header("Referer", ORIGIN)
+                .header("X-YouTube-Client-Name", "67")
+                .header("X-YouTube-Client-Version", &web.version)
+                .timeout(Duration::from_secs(15));
+            if !web.visitor_data.is_empty() {
+                req = req.header("X-Goog-Visitor-Id", &web.visitor_data);
+            }
+            req = match account {
+                Some(a) => a.sign(req, ORIGIN)?,
+                None => req.header("Cookie", CONSENT),
+            };
+            match req.json(&payload).send().await {
+                Ok(r) => break r,
+                Err(e) if attempt < 2 && (e.is_connect() || e.is_timeout()) => {
+                    attempt += 1;
+                    log::warn!("ytmapi: transient error on {endpoint}, retrying ({attempt}/2): {e:#}");
+                    tokio::time::sleep(Duration::from_millis(400 * u64::from(attempt))).await;
+                }
+                Err(e) => return Err(e.into()),
+            }
         };
-        let resp = req.json(&payload).send().await?;
         if let Some(a) = account {
             self.keep(a, resp.headers().get_all("set-cookie").iter().filter_map(|c| c.to_str().ok()));
         }
