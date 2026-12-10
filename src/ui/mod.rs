@@ -1828,6 +1828,15 @@ impl eframe::App for App {
         self.sync_spotify_auto();
         self.sync_server_queue(ctx, now);
         self.tick_updates(ctx, now);
+        if let Some(cur_id) = self.current_id().map(str::to_owned)
+            && let Some(Target::Playlist(sid) | Target::Album(sid)) = &self.queue_source
+            && !self.receiving(sid)
+            && let Some(o) = self.opened(sid)
+            && !o.c.tracks.is_empty()
+            && !o.c.tracks.iter().any(|t| t.id == cur_id)
+        {
+            self.queue_source = None;
+        }
         let np = widgets::NowPlaying {
             song: self.current_id().map(str::to_owned),
             source: self.queue_source.clone(),

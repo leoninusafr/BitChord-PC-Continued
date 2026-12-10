@@ -142,6 +142,7 @@ impl App {
                 let cache_key = format!("{} - {}", t.name.to_lowercase(), t.artists.join(", ").to_lowercase());
                 let cached = self.spotify_cache.lock().unwrap().get(&cache_key).cloned();
                 if let Some(hit) = cached {
+                    self.queue_source = None;
                     self.play_list(vec![hit], 0);
                 } else {
                     let api = self.backend.api();
@@ -378,6 +379,7 @@ impl App {
                     let start = self.queue.enqueue(t);
                     self.toast("Added to queue");
                     if start {
+                        self.queue_source = None;
                         self.play_current();
                     }
                 } else {

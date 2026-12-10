@@ -990,17 +990,24 @@ pub fn playlist_art_override(ctx: &egui::Context, title: &str) -> Option<Thumb> 
 /// Round button glyph: pause bars while `active` is playing, otherwise a play triangle.
 pub fn play_pause_glyph(ui: &Ui, center: Pos2, r: f32, color: Color32, playing: bool) {
     if playing {
-        // Pixel-align bars so left and right bars are strictly identical in width on screen
-        let cx = center.x.round();
-        let cy = center.y.round();
-        let bar_w = (r * 0.46).round().max(3.0);
-        let bar_h = (r * 1.65).round();
-        let spacing = (r * 0.44).round().max(2.0);
-        let half_span = spacing / 2.0 + bar_w / 2.0;
-        let left_bar = Rect::from_center_size(pos2(cx - half_span, cy), vec2(bar_w, bar_h));
-        let right_bar = Rect::from_center_size(pos2(cx + half_span, cy), vec2(bar_w, bar_h));
-        ui.painter().rect_filled(left_bar, 1.0, color);
-        ui.painter().rect_filled(right_bar, 1.0, color);
+        // Snap every edge to physical pixels so left and right bars are identical at any DPI.
+        let ppp = ui.ctx().pixels_per_point();
+        let snap = |v: f32| (v * ppp).round() / ppp;
+        let bar_w_px = (r * 0.44 * ppp).round().max(2.0);
+        let bar_h_px = (r * 1.65 * ppp).round().max(4.0);
+        let gap_px = (r * 0.44 * ppp).round().max(2.0);
+        let bar_w = bar_w_px / ppp;
+        let bar_h = bar_h_px / ppp;
+        let gap = gap_px / ppp;
+        let cx = snap(center.x);
+        let top = snap(center.y - bar_h * 0.5);
+        let x0 = snap(cx - (bar_w * 2.0 + gap) * 0.5);
+        let x1 = x0 + bar_w + gap;
+        let left_bar = Rect::from_min_size(pos2(x0, top), vec2(bar_w, bar_h));
+        let right_bar = Rect::from_min_size(pos2(x1, top), vec2(bar_w, bar_h));
+        let cr = if bar_w_px >= 3.0 { 0.8 } else { 0.0 };
+        ui.painter().rect_filled(left_bar, cr, color);
+        ui.painter().rect_filled(right_bar, cr, color);
     } else {
         play_triangle(ui, center, r, color);
     }
