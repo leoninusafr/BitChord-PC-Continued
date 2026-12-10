@@ -259,7 +259,24 @@ impl Client {
             .timeout(std::time::Duration::from_secs(30))
             .build()?;
 
-        let resp = http.get("https://open.spotify.com").send().await?.error_for_status()?;
+        let mut attempt = 0u32;
+        let resp = loop {
+            match http.get("https://open.spotify.com").send().await {
+                Ok(r) => match r.error_for_status() {
+                    Ok(ok) => break ok,
+                    Err(e) if attempt < 2 && e.status().is_some_and(|s| s.is_server_error() || s.as_u16() == 429) => {
+                        attempt += 1;
+                        tokio::time::sleep(std::time::Duration::from_millis(450 * u64::from(attempt))).await;
+                    }
+                    Err(e) => return Err(e.into()),
+                },
+                Err(e) if attempt < 2 && (e.is_connect() || e.is_timeout()) => {
+                    attempt += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(450 * u64::from(attempt))).await;
+                }
+                Err(e) => return Err(e.into()),
+            }
+        };
         let device_id = resp
             .headers()
             .get_all("set-cookie")
