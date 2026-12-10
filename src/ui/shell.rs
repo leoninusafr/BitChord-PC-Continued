@@ -2197,6 +2197,13 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
     }
     let rows = super::pages::Rows::new(app, ui.input(|i| i.time));
     let mut area = egui::ScrollArea::vertical().id_salt(("queue", salt)).auto_shrink(false);
+    if salt == "np" {
+        let reset_key = egui::Id::unique("np-queue-reset-scroll");
+        if ui.ctx().data(|d| d.get_temp::<bool>(reset_key).unwrap_or(false)) {
+            area = area.vertical_scroll_offset(0.0);
+            ui.ctx().data_mut(|d| d.insert_temp(reset_key, false));
+        }
+    }
     if salt == "drawer" && !app.fullscreen {
         area = area.scroll_bar_rect(widgets::scroll_bar_rect_above_bar(ui, app.bar_height()));
     }

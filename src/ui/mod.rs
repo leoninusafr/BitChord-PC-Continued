@@ -1890,6 +1890,15 @@ impl eframe::App for App {
         self.sync_look();
         let look = self.look();
         // Now playing is dark; once it's most of the way up, so is the player bar under it.
+        let was_np_id = egui::Id::unique("np-was-open");
+        let prev_np_open = ctx.data(|d| d.get_temp::<bool>(was_np_id).unwrap_or(false));
+        if self.np_open && !prev_np_open {
+            ctx.data_mut(|d| {
+                d.insert_temp(egui::Id::unique("np-queue-reset-scroll"), true);
+                d.insert_temp(egui::Id::unique("np-lyrics-reset-scroll"), true);
+            });
+        }
+        ctx.data_mut(|d| d.insert_temp(was_np_id, self.np_open));
         let np = theme::anim_bool(&ctx, "np-open", self.np_open && self.current().is_some(), 0.42);
         let light = self.light_pages(&ctx) && np < 0.5 && !self.fullscreen;
         theme::set_mode(&ctx, light);

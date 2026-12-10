@@ -787,7 +787,20 @@ fn synced(app: &mut App, ui: &mut Ui, rect: Rect, id: &str, lyrics: &Lyrics, now
 
 fn plain_lyrics(app: &mut App, ui: &mut Ui, rect: Rect, lyrics: &Lyrics) {
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-    egui::ScrollArea::vertical().id_salt("plain-lyrics").auto_shrink(false).show(&mut child, |ui| {
+    let cur_id = app.current_id().unwrap_or_default().to_owned();
+    let track_key = egui::Id::unique("plain-lyrics-track");
+    let reset_key = egui::Id::unique("np-lyrics-reset-scroll");
+    let track_changed = ui.ctx().data(|d| d.get_temp::<String>(track_key).as_deref() != Some(cur_id.as_str()));
+    let open_reset = ui.ctx().data(|d| d.get_temp::<bool>(reset_key).unwrap_or(false));
+    let mut area = egui::ScrollArea::vertical().id_salt("plain-lyrics").auto_shrink(false);
+    if track_changed || open_reset {
+        area = area.vertical_scroll_offset(0.0);
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(track_key, cur_id);
+            d.insert_temp(reset_key, false);
+        });
+    }
+    area.show(&mut child, |ui| {
         ui.label(egui::RichText::new("These lyrics aren't synced").font(theme::regular(13.0)).color(theme::text_faint()));
         ui.add_space(14.0);
         let style = &app.look().lyrics;
