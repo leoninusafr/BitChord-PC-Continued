@@ -768,6 +768,9 @@ fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut Vec<Action>
             if menu_action_block(ui, "Block artist") {
                 acts.push(Action::BlockArtist(id.clone(), c.title.clone()));
             }
+            if menu_action(ui, None, "Report AI artist") {
+                acts.push(Action::ReportAiArtist(id.clone(), c.title.clone()));
+            }
             ui.separator();
             if menu_action(ui, None, "Copy link") {
                 acts.push(Action::Share(Target::Artist(id.clone())));
@@ -818,7 +821,7 @@ fn menu_row(ui: &mut Ui, label: &str, draw: impl FnOnce(&Ui, Pos2, Color32)) -> 
     }
     let color = if response.hovered() { theme::text() } else { theme::text_dim() };
     draw(ui, pos2(rect.right() - 19.0, rect.center().y), color);
-    ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, label, theme::regular(14.0), theme::text());
+    text_at(ui, pos2(rect.left() + 12.0, rect.center().y - 8.5), label, theme::regular(14.0), theme::text(), (rect.width() - 48.0).max(20.0));
     if response.clicked() { ui.close(); }
     response.clicked()
 }
@@ -878,6 +881,9 @@ pub fn song_menu(ui: &mut Ui, t: &Track, liked: bool, remove: Option<usize>, que
         }
         if menu_action_block(ui, &format!("Block {artist_name}")) {
             acts.push(Action::BlockArtist(artist_id.to_string(), artist_name.to_string()));
+        }
+        if menu_action(ui, None, &format!("Report {artist_name} as AI")) {
+            acts.push(Action::ReportAiArtist(artist_id.to_string(), artist_name.to_string()));
         }
     }
     if let Some(album) = &t.album {
@@ -1206,8 +1212,10 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
         rect.right() - 62.0
     } else if o.queue_remove.is_some() {
         dur_right - 38.0
+    } else if t.duration.is_some() {
+        dur_right - 40.0
     } else {
-        dur_right - 46.0 - 6.0
+        dur_right - 6.0
     };
     let avail = (text_right - x).max(10.0);
     let wide = avail > 520.0;

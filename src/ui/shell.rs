@@ -470,8 +470,11 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 })
                 .collect();
             visible.sort_by_key(|c| match &c.target {
-                Target::Playlist(id) => app.playlist_order.iter().position(|x| x == id).unwrap_or(usize::MAX),
-                _ => usize::MAX,
+                Target::Playlist(id) => (
+                    app.playlist_order.iter().position(|x| x == id).unwrap_or(usize::MAX),
+                    app.playlist_mru.iter().position(|x| x == id).unwrap_or(usize::MAX),
+                ),
+                _ => (usize::MAX, usize::MAX),
             });
             let drag_key = egui::Id::unique("sidebar-pl-drag");
             let dragging: Option<String> = ui.data(|d| d.get_temp(drag_key));

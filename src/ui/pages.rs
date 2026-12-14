@@ -759,7 +759,7 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
         let t_flat = norm_flat(title);
         let a_flat = norm_flat(artist_line);
         let combined_flat = format!("{t_flat}{a_flat}");
-        let mut s = if dual_hit { if is_long_lyrics { 20 } else { 8 } } else { 0 };
+        let mut s = if dual_hit { if is_long_lyrics { 22 } else { 16 } } else { 0 };
         if let Some(p) = plays.filter(|&p| p > 0) {
             // Subtle popularity signal (up to +10 for ~100M+ plays) so originals beat obscure covers.
             s += ((p as f64).log10() as i32).clamp(0, 10);
@@ -817,7 +817,7 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
             } else {
                 let (mut s, idx) = relevance(&st.name, &a_line, si, false, None);
                 if si < 5 {
-                    s += (5 - si as i32) * 5;
+                    s += (5 - si as i32) * 4;
                 }
                 ranked.push(((s, idx + 2), UnifiedSong::Spotify(st)));
             }
@@ -828,7 +828,7 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
         if !used_ytm[yi] {
             let mut rel = relevance(&yt.title, &yt.artist_line(), yi, false, yt.plays);
             if yi < 5 {
-                rel.0 += (5 - yi as i32) * 4;
+                rel.0 += (5 - yi as i32) * 6;
             }
             ranked.push((rel, UnifiedSong::Ytm(yi, yt)));
         }
@@ -1633,8 +1633,13 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
             if widgets::menu_action_block(ui, &format!("Unblock {aname}")) {
                 acts.push(Action::UnblockArtist(aid.clone()));
             }
-        } else if widgets::menu_action_block(ui, &format!("Block {aname}")) {
-            acts.push(Action::BlockArtist(aid.clone(), aname.clone()));
+        } else {
+            if widgets::menu_action_block(ui, &format!("Block {aname}")) {
+                acts.push(Action::BlockArtist(aid.clone(), aname.clone()));
+            }
+            if widgets::menu_action(ui, None, &format!("Report {aname} as AI")) {
+                acts.push(Action::ReportAiArtist(aid.clone(), aname.clone()));
+            }
         }
         ui.add_space(3.0);
     });

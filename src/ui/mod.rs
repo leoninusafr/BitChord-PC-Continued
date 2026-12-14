@@ -188,6 +188,7 @@ pub enum Action {
     BlockTrack(Track),
     /// Block an artist permanently.
     BlockArtist(String, String),
+    ReportAiArtist(String, String),
     /// Unblock a previously blocked track.
     #[allow(dead_code)]
     UnblockTrack(String),

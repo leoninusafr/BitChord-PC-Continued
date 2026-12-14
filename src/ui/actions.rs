@@ -44,6 +44,10 @@ impl App {
                     }
                 }
                 // Play buttons and rows live on the page they play from.
+                if let Page::Playlist(id) = &self.page {
+                    let id = id.clone();
+                    self.bump_playlist_mru(&id);
+                }
                 self.queue_source = match &self.page {
                     Page::Album(id) => Some(Target::Album(id.clone())),
                     Page::Playlist(id) => Some(Target::Playlist(id.clone())),
@@ -275,8 +279,16 @@ impl App {
             Action::TransferPick(t) => transfer::use_pick(self, t),
             // Kept already: at once. A playlist that isn't starts with its first page.
             Action::ToggleShuffle => self.toggle_shuffle(),
-            Action::PlayCollection(Target::Album(id) | Target::Playlist(id), shuffle) if self.opened(&id).is_some() => self.play_opened(id, shuffle),
+            Action::PlayCollection(Target::Album(id) | Target::Playlist(id), shuffle) if self.opened(&id).is_some() => {
+                if self.page == Page::Playlist(id.clone()) || matches!(&self.opened(&id), Some(o) if !o.c.is_album) {
+                    self.bump_playlist_mru(&id);
+                }
+                self.play_opened(id, shuffle);
+            }
             Action::PlayCollection(target, shuffle) => {
+                if let Target::Playlist(id) = &target {
+                    self.bump_playlist_mru(id);
+                }
                 if self.queue_source.as_ref() != Some(&target) {
                     self.queue_source = None;
                 }
@@ -329,6 +341,7 @@ impl App {
             }
             Action::Open(Target::Album(id)) => self.go(Page::Album(id)),
             Action::Open(Target::Playlist(id)) => {
+                self.bump_playlist_mru(&id);
                 if let Some(sp_id) = id.strip_prefix("sp:") {
                     let entry = {
                         let acc = self.transfer.account.lock().unwrap();
@@ -457,6 +470,17 @@ impl App {
             }
             Action::BlockTrack(t) => self.block_track(t),
             Action::BlockArtist(id, name) => self.block_artist(id, name),
+            Action::ReportAiArtist(id, name) => {
+                self.block_artist(id.clone(), name.clone());
+                let title_enc: String = url::form_urlencoded::byte_serialize(format!("[AI Artist] {name}").as_bytes()).collect();
+                let body_enc: String = url::form_urlencoded::byte_serialize(
+                    format!("Artist Name: {name}\nYouTube Music / Channel ID: `{id}`\n\nReported via BitChord PC.").as_bytes(),
+                )
+                .collect();
+                let issue_url = format!("https://github.com/CennoxX/spotify-ai-blocker/issues/new?title={title_enc}&body={body_enc}");
+                crate::lastfm::open_browser(&issue_url);
+                self.toast(format!("Blocked \"{name}\" & opened AI-blocker report"));
+            }
             Action::UnblockTrack(id) => self.unblock_track(&id),
             Action::UnblockArtist(id) => self.unblock_artist(&id),
             Action::Share(target) => {

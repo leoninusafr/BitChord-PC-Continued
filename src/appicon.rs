@@ -28,10 +28,12 @@ pub static ALL: &[Variant] = &[
     variant!("white", "White"),
     variant!("black", "Black"),
     variant!("chrome", "Chrome"),
+    variant!("gold", "Gold"),
     variant!("classic_round", "Red Round"),
     variant!("white_round", "White Round"),
     variant!("black_round", "Black Round"),
     variant!("chrome_round", "Chrome Round"),
+    variant!("gold_round", "Gold Round"),
 ];
 
 pub fn get(id: &str) -> &'static Variant {
