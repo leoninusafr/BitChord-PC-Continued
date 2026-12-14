@@ -425,11 +425,33 @@ fn home(app: &mut App, ui: &mut Ui, now: f64) {
                 let (l, r) = shelf_header(ui, &s.title, strap, thumb, true);
                 let nudge = r as i32 - l as i32;
                 let tile = feed_tile(ui, true);
+                let mut mixed: Option<Vec<Card>> = None;
+                if s.title == "Listen again"
+                    && let Some(lib) = &app.library
+                    && !app.playlist_mru.is_empty()
+                {
+                    let mut recent_pls: Vec<Card> = Vec::new();
+                    for pid in app.playlist_mru.iter().take(6) {
+                        if let Some(c) = lib.playlists.iter().find(|p| matches!(&p.target, Target::Playlist(id) if id == pid))
+                            && !cards.iter().any(|existing| existing.target == c.target)
+                        {
+                            recent_pls.push(c.clone());
+                            if recent_pls.len() >= 4 {
+                                break;
+                            }
+                        }
+                    }
+                    if !recent_pls.is_empty() {
+                        recent_pls.extend(cards.iter().cloned());
+                        mixed = Some(recent_pls);
+                    }
+                }
+                let shown_cards: &[Card] = mixed.as_deref().unwrap_or(cards);
                 let acts = &mut app.actions;
                 let liked = &app.liked;
-                h_scroll(ui, &id, nudge, cards.len(), tile, 20.0, |ui| {
+                h_scroll(ui, &id, nudge, shown_cards.len(), tile, 20.0, |ui| {
                     ui.spacing_mut().item_spacing.x = 20.0;
-                    for c in cards {
+                    for c in shown_cards {
                         let is_liked = matches!(&c.target, Target::Song(t) if liked.contains(&t.id));
                         card(ui, c, tile, is_liked, acts);
                     }
@@ -531,18 +553,68 @@ fn new(app: &mut App, ui: &mut Ui, now: f64) {
     });
     ui.add_space(24.0);
 
-    // 2. Charts, New Releases & Top Songs Shelves
+    // 2. Charts, New Releases, Top Songs, Trending Artists & Infinite Discovery Shelves
     if app.explore.is_none() {
         placeholder(app, ui, now, 2, CARD);
         return;
     }
     let rows = Rows::new(app, now);
-    let Some(e) = &app.explore else { return };
-    card_row(ui, "ex-charts", "Charts", &e.charts, &mut app.actions);
-    if !e.top.is_empty() {
-        song_grid(ui, &rows, &app.liked, &mut app.actions, "ex-top", "Top songs", None, &e.top, 4);
+    if let Some(e) = &app.explore {
+        card_row(ui, "ex-charts", "Charts", &e.charts, &mut app.actions);
+        if !e.top.is_empty() {
+            song_grid(ui, &rows, &app.liked, &mut app.actions, "ex-top", "Top songs", None, &e.top, 4);
+        }
+        card_row(ui, "ex-new", if app.logged_in { "New releases for you" } else { "Popular new releases" }, &e.new_albums, &mut app.actions);
     }
-    card_row(ui, "ex-new", if app.logged_in { "New releases for you" } else { "Popular new releases" }, &e.new_albums, &mut app.actions);
+    if app.home.is_none() && !app.home_loading {
+        app.home_loading = true;
+        app.backend.request(crate::backend::Req::Home(None));
+    }
+    let mut load_more_tok = None;
+    let mut loading_more = false;
+    if let Some(h) = &app.home {
+        for (i, s) in h.shelves.iter().enumerate() {
+            if s.title == "Listen again" || s.title == "Quick picks" {
+                continue;
+            }
+            let id = format!("ex-home-{i}-{}", s.title);
+            match &s.kind {
+                ShelfKind::Cards(cards) => {
+                    let (l, r) = shelf_header(ui, &s.title, s.strapline.as_deref(), s.strap_thumb.as_deref(), true);
+                    let nudge = r as i32 - l as i32;
+                    let tile = feed_tile(ui, true);
+                    let acts = &mut app.actions;
+                    let liked = &app.liked;
+                    h_scroll(ui, &id, nudge, cards.len(), tile, 20.0, |ui| {
+                        ui.spacing_mut().item_spacing.x = 20.0;
+                        for c in cards {
+                            let is_liked = matches!(&c.target, Target::Song(t) if liked.contains(&t.id));
+                            card(ui, c, tile, is_liked, acts);
+                        }
+                    });
+                }
+                ShelfKind::Songs { tracks, rows: n } => {
+                    song_grid(ui, &rows, &app.liked, &mut app.actions, &id, &s.title, s.strapline.as_deref(), tracks, *n);
+                }
+            }
+        }
+        loading_more = h.loading_more.is_some();
+        if !loading_more
+            && let Some(tok) = &h.continuation
+            && ui.cursor().top() <= ui.clip_rect().bottom() + 500.0
+        {
+            load_more_tok = Some(tok.clone());
+        }
+    }
+    if let Some(tok) = load_more_tok
+        && let Some(h) = &mut app.home
+    {
+        h.loading_more = Some(now);
+        app.backend.request(crate::backend::Req::HomeMore(tok));
+    }
+    if loading_more || app.home_loading {
+        widgets::skeleton(ui, now, 1, CARD);
+    }
 }
 
 pub(super) fn page_title(ui: &mut Ui, title: &str) {

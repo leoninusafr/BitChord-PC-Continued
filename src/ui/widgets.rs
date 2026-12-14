@@ -134,16 +134,28 @@ pub fn marquee_title(
     let cycle_distance = text_w + gap;
     let hovered = resp.hovered();
     let should_scroll = is_playing || hovered;
+    let start_key = id.with("marquee-start");
+    let text_key = id.with("marquee-text");
+    let now = ui.input(|i| i.time);
 
     let offset = if should_scroll {
         ui.ctx().request_repaint();
-        let t_start_pause = 2.0f64;
+        let text_changed = ui.ctx().data(|d| d.get_temp::<String>(text_key).as_deref() != Some(text));
+        let start_time = match ui.ctx().data(|d| d.get_temp::<f64>(start_key)) {
+            Some(t) if !text_changed => t,
+            _ => {
+                ui.ctx().data_mut(|d| {
+                    d.insert_temp(start_key, now);
+                    d.insert_temp(text_key, text.to_owned());
+                });
+                now
+            }
+        };
+        let t_start_pause = if is_playing { 2.0f64 } else { 0.55f64 };
         let speed = 30.0f64;
         let t_scroll = (cycle_distance as f64) / speed;
         let t_cycle = t_start_pause + t_scroll;
-
-        let now = ui.input(|i| i.time);
-        let phase = now % t_cycle;
+        let phase = (now - start_time).max(0.0) % t_cycle;
 
         if phase < t_start_pause {
             0.0f32
@@ -152,6 +164,9 @@ pub fn marquee_title(
             (dt * speed) as f32
         }
     } else {
+        ui.ctx().data_mut(|d| {
+            d.remove::<f64>(start_key);
+        });
         0.0f32
     };
 

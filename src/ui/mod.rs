@@ -1839,7 +1839,7 @@ impl eframe::App for App {
             self.queue_source = None;
         }
         let np = widgets::NowPlaying {
-            song: self.current_id().map(str::to_owned),
+            song: self.mix_hold().map(|h| h.track.id.clone()).or_else(|| self.current_id().map(str::to_owned)),
             source: self.queue_source.clone(),
             playing: self.playing() || self.buffering,
         };
