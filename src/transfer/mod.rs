@@ -435,13 +435,20 @@ impl Transfer {
 
     /// Two-way sync: likes or unlikes track in Spotify if user is connected to Spotify.
     pub async fn sync_like_to_spotify(&self, title: &str, artist: &str, like: bool) {
-        if let Ok(client) = self.spotify_client().await {
-            if client.sync_like(title, artist, like).await.is_err() {
-                *self.spotify_client.lock().unwrap() = None;
-                if let Ok(fresh) = self.spotify_client().await {
-                    let _ = fresh.sync_like(title, artist, like).await;
+        match self.spotify_client().await {
+            Ok(client) => match client.sync_like(title, artist, like).await {
+                Ok(()) => log::info!("spotify: {} \"{title}\" ({artist})", if like { "liked" } else { "unliked" }),
+                Err(e) => {
+                    log::warn!("spotify: sync_like failed, refreshing session: {e:#}");
+                    *self.spotify_client.lock().unwrap() = None;
+                    if let Ok(fresh) = self.spotify_client().await
+                        && let Err(e2) = fresh.sync_like(title, artist, like).await
+                    {
+                        log::warn!("spotify: sync_like retry failed: {e2:#}");
+                    }
                 }
-            }
+            },
+            Err(e) => log::warn!("spotify: sync_like skipped (no client): {e:#}"),
         }
     }
 

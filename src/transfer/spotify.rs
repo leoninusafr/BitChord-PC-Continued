@@ -32,6 +32,7 @@ const LIBRARY_PAGE: usize = 50;
 const CDN: &str = "https://open.spotifycdn.com/cdn/build/web-player/";
 /// The persisted queries this reads, found in the web player's bundle.
 const OPERATIONS: [&str; 5] = ["fetchPlaylist", "fetchLibraryTracks", "libraryV3", "profileAttributes", "searchDesktop"];
+const OPTIONAL_OPERATIONS: [&str; 2] = ["addToLibrary", "removeFromLibrary"];
 /// Where the query hashes are cached, so a new bundle (several MB) is read once per web-player release.
 const HASH_CACHE: &str = "spotify_queries.json";
 
@@ -418,6 +419,11 @@ impl Client {
     /// Two-way like synchronization with Spotify: search track and like/unlike in Spotify library.
     pub async fn sync_like(&self, title: &str, artist: &str, like: bool) -> Result<()> {
         let clean_title = title.split(['(', '[']).next().unwrap_or(title).trim();
+        let norm = |s: &str| -> String {
+            s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+        };
+        let want_t = norm(clean_title);
+        let want_a = norm(artist);
         let queries = [
             if artist.is_empty() { clean_title.to_owned() } else { format!("{} {}", clean_title, artist) },
             format!("{} {}", title, artist),
@@ -425,28 +431,39 @@ impl Client {
 
         let mut track_id = None;
         for q in &queries {
-            if let Ok((tracks, _)) = self.search_desktop_with_uris(q, 5).await {
-                if let Some((id, _)) = tracks.into_iter().next() {
+            if let Ok((tracks, _)) = self.search_desktop_with_uris(q, 8).await {
+                if let Some((id, _)) = tracks.into_iter().find(|(_, tr)| {
+                    let got_t = norm(tr.name.split(['(', '[']).next().unwrap_or(&tr.name));
+                    let got_a = norm(&tr.artist_line());
+                    let title_ok = !want_t.is_empty() && (got_t == want_t || got_t.contains(&want_t) || want_t.contains(&got_t));
+                    let artist_ok = want_a.is_empty() || got_a.contains(&want_a) || want_a.contains(&got_a);
+                    title_ok && artist_ok
+                }) {
                     track_id = Some(id);
                     break;
                 }
             }
         }
 
-        if let Some(id) = track_id {
-            let track_url = format!("https://api.spotify.com/v1/me/tracks?ids={}", id);
-            let req = if like {
-                self.http.put(&track_url)
-            } else {
-                self.http.delete(&track_url)
-            };
-            let resp = req.bearer_auth(&self.access_token).header("Content-Length", "0").send().await?;
-            if !resp.status().is_success() {
-                anyhow::bail!("Spotify rejected library write ({})", resp.status());
-            }
+        let Some(id) = track_id else {
+            anyhow::bail!("Track \"{title}\" ({artist}) not found on Spotify");
+        };
+        let op = if like { "addToLibrary" } else { "removeFromLibrary" };
+        if self.hashes.ops.contains_key(op) {
+            self.query(op, json!({ "uris": [format!("spotify:track:{id}")] })).await?;
             return Ok(());
         }
-        anyhow::bail!("Track not found on Spotify")
+        let track_url = format!("https://api.spotify.com/v1/me/tracks?ids={}", id);
+        let req = if like {
+            self.http.put(&track_url)
+        } else {
+            self.http.delete(&track_url)
+        };
+        let resp = req.bearer_auth(&self.access_token).header("Content-Length", "0").send().await?;
+        if !resp.status().is_success() {
+            anyhow::bail!("Spotify rejected library write ({})", resp.status());
+        }
+        Ok(())
     }
 
     async fn search_desktop_with_uris(&self, query: &str, limit: usize) -> Result<(Vec<(String, Track)>, Vec<Entry>)> {
@@ -961,29 +978,30 @@ async fn query_hashes(http: &reqwest::Client, bundle: &str, data_dir: &Path) -> 
     let cache = data_dir.join(HASH_CACHE);
     if let Some(h) = std::fs::read(&cache).ok().and_then(|b| serde_json::from_slice::<Hashes>(&b).ok())
         && h.bundle == bundle
-        && OPERATIONS.iter().all(|op| h.ops.contains_key(*op))
+        && OPERATIONS.iter().chain(OPTIONAL_OPERATIONS.iter()).all(|op| h.ops.contains_key(*op))
     {
         return Ok(h);
     }
     let js = http.get(bundle).send().await?.error_for_status()?.text().await?;
     let mut ops = std::collections::BTreeMap::new();
     let scan = |ops: &mut std::collections::BTreeMap<String, String>, text: &str| {
-        for op in OPERATIONS {
-            if !ops.contains_key(op)
+        for op in OPERATIONS.iter().chain(OPTIONAL_OPERATIONS.iter()) {
+            if !ops.contains_key(*op)
                 && let Some(h) = find_hash(text, op)
             {
-                ops.insert(op.to_owned(), h);
+                ops.insert((*op).to_owned(), h);
             }
         }
     };
     scan(&mut ops, &js);
-    if ops.len() < OPERATIONS.len() {
+    let total_ops = OPERATIONS.len() + OPTIONAL_OPERATIONS.len();
+    if ops.len() < total_ops {
         let mut chunks = stream::iter(chunk_urls(&js)).map(|url| async move { http.get(url).send().await.ok()?.text().await.ok() }).buffer_unordered(8);
         while let Some(chunk) = chunks.next().await {
             if let Some(chunk) = chunk {
                 scan(&mut ops, &chunk);
             }
-            if ops.len() == OPERATIONS.len() {
+            if ops.len() == total_ops {
                 break;
             }
         }
@@ -995,7 +1013,8 @@ async fn query_hashes(http: &reqwest::Client, bundle: &str, data_dir: &Path) -> 
 }
 
 fn find_hash(js: &str, operation: &str) -> Option<String> {
-    let hash = between(js, &format!(r#""{operation}","query",""#), "\"")?;
+    let hash = between(js, &format!(r#""{operation}","query",""#), "\"")
+        .or_else(|| between(js, &format!(r#""{operation}","mutation",""#), "\""))?;
     (hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then(|| hash.to_owned())
 }
 
