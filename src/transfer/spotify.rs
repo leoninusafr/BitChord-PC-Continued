@@ -448,9 +448,16 @@ impl Client {
         let Some(id) = track_id else {
             anyhow::bail!("Track \"{title}\" ({artist}) not found on Spotify");
         };
-        let op = if like { "addToLibrary" } else { "removeFromLibrary" };
+        let (op, vars) = if like {
+            ("addToLibrary", json!({ "libraryItemUris": [format!("spotify:track:{id}")], "interactionId": Value::Null }))
+        } else {
+            ("removeFromLibrary", json!({ "libraryItemUris": [format!("spotify:track:{id}")] }))
+        };
         if self.hashes.ops.contains_key(op) {
-            self.query(op, json!({ "uris": [format!("spotify:track:{id}")] })).await?;
+            let res = self.query(op, vars).await?;
+            if let Some(errs) = res.get("errors").filter(|e| !e.is_null()) {
+                anyhow::bail!("Spotify {op} failed: {errs}");
+            }
             return Ok(());
         }
         let track_url = format!("https://api.spotify.com/v1/me/tracks?ids={}", id);
