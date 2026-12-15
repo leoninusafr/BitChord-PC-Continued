@@ -1429,8 +1429,8 @@ pub fn settings_section(app: &mut App, ui: &mut Ui) {
         super::pages::divider(ui);
         super::pages::setting_row(
             ui,
-            "Sync Liked Songs (Spotify → BitChord)",
-            Some("Imports your Spotify Liked Songs into YouTube Music without duplicates. Writing likes back to Spotify is blocked by Spotify's web-player token."),
+            "Two-Way Liked Songs Sync (Spotify ↔ BitChord)",
+            Some("Keeps Liked Songs synced in both directions and pushes likes/unlikes from BitChord directly to Spotify."),
             |ui| {
                 super::pages::toggle(ui, &mut app.spotify_two_way_sync, "Sync Liked Songs");
             },

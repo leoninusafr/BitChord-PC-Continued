@@ -512,7 +512,8 @@ impl Transfer {
         }
 
         let mut added_to_spotify = 0;
-        for yt in &missing_on_spotify {
+        // Oldest first so newest liked songs land at the top on Spotify too.
+        for yt in missing_on_spotify.iter().rev() {
             if let Ok(()) = client.sync_like(&yt.title, &yt.artist_line(), true).await {
                 added_to_spotify += 1;
                 tokio::time::sleep(Duration::from_millis(120)).await;
