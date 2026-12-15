@@ -164,18 +164,24 @@ impl App {
             self.transfer.ensure_account(&self.backend);
         }
         if self.spotify_two_way_sync {
-            ctx.request_repaint_after(std::time::Duration::from_secs(15));
-            if !self.two_way_syncing {
-                static LAST_POLL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
-                let due = {
-                    let guard = LAST_POLL.lock().unwrap();
-                    guard.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(15))
-                };
-                if !self.spotify_auto_synced || due {
-                    self.spotify_auto_synced = true;
-                    *LAST_POLL.lock().unwrap() = Some(std::time::Instant::now());
-                    self.actions.push(super::Action::StartTwoWayLikedSync(false));
-                }
+            let bg_actions = self.bg_actions.clone();
+            let b = self.backend.clone();
+            self.transfer.ensure_dealer_listener(&self.backend, move || {
+                bg_actions.lock().unwrap().push(super::Action::StartTwoWayLikedSync(false));
+                b.wake();
+            });
+
+            static WAS_FOCUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+            static LAST_SYNC: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+            let focused = ctx.input(|i| i.focused);
+            let prev_focused = WAS_FOCUSED.swap(focused, std::sync::atomic::Ordering::Relaxed);
+            let focus_gained = focused && !prev_focused;
+            let cooldown_ok = LAST_SYNC.lock().unwrap().is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(4));
+
+            if !self.two_way_syncing && (!self.spotify_auto_synced || (focus_gained && cooldown_ok)) {
+                self.spotify_auto_synced = true;
+                *LAST_SYNC.lock().unwrap() = Some(std::time::Instant::now());
+                self.actions.push(super::Action::StartTwoWayLikedSync(false));
             }
         }
     }

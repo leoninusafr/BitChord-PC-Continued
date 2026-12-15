@@ -252,6 +252,10 @@ impl Client {
         std::time::Instant::now() >= self.expires_at
     }
 
+    pub fn access_token(&self) -> &str {
+        &self.access_token
+    }
+
     /// `sp_dc` signs in as the user it belongs to; `None` is anonymous.
     pub async fn connect(sp_dc: Option<&str>, data_dir: &Path) -> Result<Self> {
         let http = crate::proxy::apply(reqwest::Client::builder())

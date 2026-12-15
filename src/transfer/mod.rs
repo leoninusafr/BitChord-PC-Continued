@@ -232,6 +232,7 @@ pub struct Transfer {
     wake: Arc<dyn Fn() + Send + Sync>,
     spotify_client: Mutex<Option<(Instant, Arc<spotify::Client>)>>,
     anon_spotify_client: Mutex<Option<(Instant, Arc<spotify::Client>)>>,
+    dealer_running: AtomicBool,
 }
 
 /// The progress file: everything needed to pick a transfer up again.
@@ -271,6 +272,7 @@ impl Transfer {
             wake,
             spotify_client: Mutex::new(None),
             anon_spotify_client: Mutex::new(None),
+            dealer_running: AtomicBool::new(false),
         });
         *this.resumable.lock().unwrap() = this.find_resumable();
         this
@@ -634,6 +636,103 @@ impl Transfer {
             removed_ytm.len()
         );
         Ok(TwoWaySyncResult { added_ytm, removed_ytm, changed_sp })
+    }
+
+    /// Connects to Spotify's internal Dealer WebSocket (`wss://dealer.spotify.com`) to receive
+    /// real-time push notifications when Liked Songs change on Spotify, avoiding background polling.
+    pub fn ensure_dealer_listener(
+        self: &Arc<Self>,
+        rt: &crate::backend::Backend,
+        on_collection_push: impl Fn() + Send + Sync + 'static,
+    ) {
+        if self.dealer_running.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let this = Arc::clone(self);
+        let on_push = Arc::new(on_collection_push);
+        rt.spawn(async move {
+            use futures_util::{SinkExt, StreamExt};
+            use tokio_tungstenite::tungstenite::Message;
+
+            let mut backoff_secs = 5u64;
+            loop {
+                if this.cookie().is_none() {
+                    this.dealer_running.store(false, std::sync::atomic::Ordering::SeqCst);
+                    break;
+                }
+                let client = match this.spotify_client().await {
+                    Ok(c) => c,
+                    Err(e) => {
+                        log::debug!("spotify dealer: no client ({e:#}), retrying in {backoff_secs}s");
+                        tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
+                        backoff_secs = (backoff_secs * 2).min(60);
+                        continue;
+                    }
+                };
+                let url = format!("wss://dealer.spotify.com/?access_token={}", client.access_token());
+                let ws_res = async {
+                    let tcp = crate::proxy::connect("dealer.spotify.com", 443).await?;
+                    anyhow::Ok(tokio_tungstenite::client_async_tls(url, tcp).await?)
+                }
+                .await;
+
+                let (ws, _) = match ws_res {
+                    Ok(pair) => {
+                        backoff_secs = 5;
+                        log::info!("spotify dealer: connected for live push updates");
+                        pair
+                    }
+                    Err(e) => {
+                        log::debug!("spotify dealer: connect failed ({e:#}), retrying in {backoff_secs}s");
+                        *this.spotify_client.lock().unwrap() = None;
+                        tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
+                        backoff_secs = (backoff_secs * 2).min(60);
+                        continue;
+                    }
+                };
+
+                let (mut tx, mut rx) = ws.split();
+                let mut ping = tokio::time::interval(Duration::from_secs(30));
+                ping.tick().await;
+                let mut last_push = Instant::now() - Duration::from_secs(10);
+
+                loop {
+                    tokio::select! {
+                        _ = ping.tick() => {
+                            if tx.send(Message::Text(r#"{"type":"ping"}"#.into())).await.is_err() {
+                                break;
+                            }
+                        }
+                        msg = rx.next() => {
+                            match msg {
+                                Some(Ok(Message::Text(txt))) => {
+                                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt)
+                                        && v["type"].as_str() == Some("message")
+                                    {
+                                        let uri = v["uri"].as_str().unwrap_or("");
+                                        log::debug!("spotify dealer message: {uri}");
+                                        if (uri.starts_with("hm://collection/") || uri.starts_with("hm://library/"))
+                                            && last_push.elapsed() >= Duration::from_secs(2)
+                                        {
+                                            last_push = Instant::now();
+                                            log::info!("spotify dealer: collection push ({uri}), triggering sync");
+                                            on_push();
+                                        }
+                                    }
+                                }
+                                Some(Ok(Message::Ping(p))) => {
+                                    let _ = tx.send(Message::Pong(p)).await;
+                                }
+                                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                log::debug!("spotify dealer: disconnected, reconnecting in {backoff_secs}s");
+                tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
+            }
+        });
     }
 
     /// Refresh Spotify library in the background.
