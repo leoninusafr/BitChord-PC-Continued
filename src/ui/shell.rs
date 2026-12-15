@@ -524,7 +524,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 {
                     reorder = Some((did.clone(), id.clone()));
                 }
-                let row_hovered = resp.hovered() || ui.rect_contains_pointer(rect);
+                let row_hovered = (resp.hovered() || ui.rect_contains_pointer(rect)) && !widgets::pointer_in_chrome(ui.ctx());
                 let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), row_hovered, 0.15);
                 let selected = matches!(&c.target, Target::Playlist(id) if app.page == Page::Playlist(id.clone()));
                 let active = widgets::active_state(ui, &c.target);
@@ -1557,7 +1557,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let ctx = ui.ctx().clone();
 
     // Block pointer pass-through to scrolled content behind the overlaid player bar.
-    ui.interact(full, ui.scope_id().with("bar-backdrop"), Sense::click_and_drag());
+    ui.interact(full, ui.scope_id().with("bar-backdrop"), Sense::hover().union(Sense::click_and_drag()));
 
     // Flush bottom Frosted Glass bar: rounded only at top-left & top-right, sharp/flush at bottom edges
     let bar_corners = egui::CornerRadius { nw: 12, ne: 12, sw: 0, se: 0 };

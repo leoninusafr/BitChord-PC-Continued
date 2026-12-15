@@ -1922,6 +1922,8 @@ impl eframe::App for App {
         // bar, so the pages and the full-screen background under it aren't drawn.
         let covered = !self.fullscreen && np >= 1.0;
         let bar_strip = egui::Rect::from_min_max(egui::pos2(screen.left(), screen.bottom() - self.bar_height()), screen.max);
+        let chrome_bounds = (!self.fullscreen && !covered).then(|| (screen.top() + super::ui::titlebar::HEIGHT + 52.0, bar_strip.top()));
+        widgets::set_chrome_bounds(&ctx, chrome_bounds);
         titlebar::set_fullscreen(&ctx, self.fullscreen);
         // The mini player, or nothing but the background while the window changes size.
         let layout = self.mini.layout(&ctx);

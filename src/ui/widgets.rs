@@ -701,7 +701,8 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
     let resp = named(resp, &c.title).on_hover_cursor(egui::CursorIcon::PointingHand);
     // contains_pointer, not hovered: the play button on top takes the hover, and the
     // card must stay "hovered" while the pointer is on it or the button would vanish.
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.contains_pointer(), 0.22);
+    let hovered = resp.contains_pointer() && !pointer_in_chrome(ui.ctx());
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), hovered, 0.22);
     let img = Rect::from_min_size(rect.min, Vec2::splat(width));
     let radius = if c.round { width / 2.0 } else { theme::card_radius().min(width / 2.0) };
     if h > 0.01 && !c.round {
@@ -987,6 +988,24 @@ pub fn active_state(ui: &Ui, target: &Target) -> Option<bool> {
     hit.then_some(np.playing)
 }
 
+fn chrome_bounds_id() -> egui::Id {
+    egui::Id::unique("chrome-bar-bounds")
+}
+
+pub fn set_chrome_bounds(ctx: &egui::Context, bounds: Option<(f32, f32)>) {
+    ctx.data_mut(|d| d.insert_temp(chrome_bounds_id(), bounds));
+}
+
+pub fn pointer_in_chrome(ctx: &egui::Context) -> bool {
+    let Some((top_b, bar_t)) = ctx.data(|d| d.get_temp::<Option<(f32, f32)>>(chrome_bounds_id())).flatten() else {
+        return false;
+    };
+    let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else {
+        return false;
+    };
+    pos.y <= top_b || pos.y >= bar_t - 1.0
+}
+
 pub fn sp_playlist_arts_id() -> egui::Id {
     egui::Id::unique("sp-playlist-arts")
 }
@@ -1155,7 +1174,8 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
     if !o.drag && resp.drag_started() {
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("song-drag-payload"), Some(t.clone())));
     }
-    let h = theme::anim_bool(ui.ctx(), base.id.with("h"), base.contains_pointer(), 0.15);
+    let row_hovered = base.contains_pointer() && !pointer_in_chrome(ui.ctx());
+    let h = theme::anim_bool(ui.ctx(), base.id.with("h"), row_hovered, 0.15);
     if h > 0.0 || o.current {
         let a = if o.current { 0.07 + 0.05 * h } else { 0.07 * h };
         ui.painter().rect_filled(rect, 8.0, theme::glass(a));
