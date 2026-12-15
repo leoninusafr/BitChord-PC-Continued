@@ -220,6 +220,7 @@ pub fn analyze_playlists(
     let n = items.len();
     let mut dsu = Dsu::new(n);
     let mut unresolved_conflicts: Vec<PlaylistConflict> = Vec::new();
+    let mut separate_renamed: std::collections::HashSet<usize> = std::collections::HashSet::new();
 
     // 3. Compare cross-platform pairs (i, j)
     for i in 0..n {
@@ -247,7 +248,14 @@ pub fn analyze_playlists(
                 // CASE 2: Name matches, but content differs.
                 match decision {
                     Some("merge") => dsu.union(i, j),
-                    Some("separate") => {} // User explicitly wants them separated
+                    Some("separate") => {
+                        if items[i].source_kind == SourceKind::Spotify {
+                            separate_renamed.insert(i);
+                        }
+                        if items[j].source_kind == SourceKind::Spotify {
+                            separate_renamed.insert(j);
+                        }
+                    }
                     _ => {
                         unresolved_conflicts.push(PlaylistConflict {
                             key: pair_key,
@@ -298,6 +306,7 @@ pub fn analyze_playlists(
 
     for group in groups.values() {
         let group_items: Vec<&PlaylistItem> = group.iter().map(|&idx| &items[idx]).collect();
+        let renamed_sp = group.iter().any(|idx| separate_renamed.contains(idx));
         let is_unified = group_items.len() > 1;
 
         let has_ytm = group_items.iter().any(|it| it.source_kind == SourceKind::YouTubeMusic);
@@ -336,8 +345,13 @@ pub fn analyze_playlists(
                 )
             };
             let thumbs = crate::ui::transfer::spotify_thumbs(&entry.art);
+            let title = if renamed_sp && !entry.name.ends_with("(Spotify)") {
+                format!("{} (Spotify)", entry.name)
+            } else {
+                entry.name.clone()
+            };
             Card {
-                title: entry.name.clone(),
+                title,
                 subtitle,
                 thumbs,
                 target: Target::Playlist(format!("sp:{}", entry.source.id())),
@@ -465,6 +479,64 @@ pub fn render_conflict_banner(ui: &mut Ui, conflict: &PlaylistConflict, app: &mu
             }
         });
     });
+}
+
+/// Global modal popup asking the user whether same-named playlists with different
+/// song counts (e.g. BitChord 5 songs vs Spotify 20 songs) are the same playlist.
+pub fn render_conflict_popup(app: &mut App, ctx: &egui::Context) {
+    if app.dialog.is_some() || !app.spotify_sync_playlists {
+        return;
+    }
+    let Some(lib) = app.library.as_ref() else { return };
+    let sp_entries: Vec<crate::transfer::spotify::Entry> = {
+        let acc = app.transfer.account.lock().unwrap();
+        match &*acc {
+            crate::transfer::Account::SignedIn { library, .. } => library.clone(),
+            _ => return,
+        }
+    };
+    let (conflicts, _) = analyze_playlists(&lib.playlists, &sp_entries, &app.playlist_decisions);
+    let Some(conflict) = conflicts.into_iter().find(|c| matches!(c.kind, ConflictKind::NameOnly { .. })) else {
+        return;
+    };
+    let ConflictKind::NameOnly { name, count_a, source_a, count_b, source_b } = &conflict.kind else {
+        return;
+    };
+    let fmt_c = |c: Option<usize>| c.map_or_else(|| "?".to_owned(), |n| format!("{n} songs"));
+    let body = format!(
+        "You have a playlist named \u{201c}{name}\u{201d} on {} ({}) and on {} ({}).\n\nAre these the same playlist and should they be merged, or kept separate?",
+        source_a.label(),
+        fmt_c(*count_a),
+        source_b.label(),
+        fmt_c(*count_b),
+    );
+    let modal = egui::Modal::new(egui::Id::unique("playlist-conflict-modal"))
+        .frame(super::notes::surface())
+        .backdrop_color(theme::shade(0.55))
+        .show(ctx, |ui| {
+            ui.set_width(440.0_f32.min(ctx.content_rect().width() - 48.0));
+            egui::Frame::new().inner_margin(egui::Margin { left: 26, right: 26, top: 24, bottom: 22 }).show(ui, |ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
+                ui.label(egui::RichText::new("Same playlist?").font(theme::bold(22.0)).color(theme::text()));
+                ui.add_space(12.0);
+                ui.add(egui::Label::new(egui::RichText::new(body).font(theme::regular(14.0)).color(theme::text_dim())).wrap());
+                ui.add_space(24.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    if pill(ui, "Merge", Some(icon::CHECK), true).clicked() {
+                        app.set_playlist_decision(&conflict.key, "merge");
+                        app.toast("Playlists merged.");
+                    }
+                    if pill(ui, "Keep separate", Some(icon::X), false).clicked() {
+                        app.set_playlist_decision(&conflict.key, "separate");
+                        app.toast("Kept separate (renamed Spotify copy).");
+                    }
+                });
+            });
+        });
+    if modal.should_close() {
+        app.set_playlist_decision(&conflict.key, "separate");
+    }
 }
 
 #[cfg(test)]

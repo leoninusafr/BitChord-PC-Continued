@@ -511,7 +511,7 @@ fn destination(app: &mut App, ui: &mut Ui, chosen: Option<&Entry>, accent: Color
     let src = chosen.map(|c| c.source.clone());
     if app.xfer.name_for != src {
         if let Some(c) = chosen {
-            app.xfer.name = format!("{} from Spotify", c.name);
+            app.xfer.name = c.name.clone();
             app.xfer.to_liked = likes_like(c);
         }
         app.xfer.name_for = src;

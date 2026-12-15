@@ -964,7 +964,7 @@ impl Transfer {
         self.wake();
         let (ids, picked, dest) = self.with_job(|j| {
             if j.dest == Dest::Playlist(String::new()) {
-                j.dest = Dest::Playlist(format!("{} from Spotify", j.name));
+                j.dest = Dest::Playlist(j.name.clone());
             }
             let mut seen = HashSet::new();
             let ids: Vec<String> = j.results.iter().filter_map(Search::track).filter(|t| seen.insert(t.id.clone())).map(|t| t.id.clone()).collect();

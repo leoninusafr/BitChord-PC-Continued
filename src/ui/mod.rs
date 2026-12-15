@@ -2121,6 +2121,7 @@ impl eframe::App for App {
             }
         }
         self.draw_dialog(&ctx);
+        playlist_sync::render_conflict_popup(self, &ctx);
         devices_dialog::devices_dialog(self, &ctx);
         notes::card(self, &ctx);
         notes::dialog(self, &ctx);
