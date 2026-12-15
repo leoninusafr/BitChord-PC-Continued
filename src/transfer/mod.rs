@@ -66,6 +66,12 @@ pub enum Dest {
     Liked,
 }
 
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct LikedSnapshot {
+    sp_keys: HashSet<String>,
+    yt_ids: HashSet<String>,
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub enum Phase {
     Reading,
@@ -438,17 +444,23 @@ impl Transfer {
     }
 
     /// Two-way sync: likes or unlikes track in Spotify if user is connected to Spotify.
-    pub async fn sync_like_to_spotify(&self, title: &str, artist: &str, like: bool) {
+    pub async fn sync_like_to_spotify(&self, yt_id: &str, title: &str, artist: &str, like: bool) {
         let snap_path = self.data_dir.join("liked_sync_snapshot.json");
         let key = Self::sync_key(title, artist);
-        let mut snap: std::collections::HashSet<String> = std::fs::read_to_string(&snap_path)
+        let mut snap: LikedSnapshot = std::fs::read_to_string(&snap_path)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
         if like {
-            snap.insert(key);
+            snap.sp_keys.insert(key);
+            if !yt_id.is_empty() {
+                snap.yt_ids.insert(yt_id.to_owned());
+            }
         } else {
-            snap.remove(&key);
+            snap.sp_keys.remove(&key);
+            if !yt_id.is_empty() {
+                snap.yt_ids.remove(yt_id);
+            }
         }
         if let Ok(json) = serde_json::to_string(&snap) {
             let _ = std::fs::write(&snap_path, json);
@@ -472,7 +484,7 @@ impl Transfer {
     }
 
     /// Full 2-Way Liked Songs Sync: merges Spotify Liked Songs and YouTube Music Liked Music
-    /// so both libraries contain the union of both collections without duplicates.
+    /// and propagates unlikes from either side using `liked_sync_snapshot.json`.
     pub async fn sync_likes_two_way(
         self: &Arc<Self>,
         api: &crate::ytmapi::Api,
@@ -493,11 +505,11 @@ impl Transfer {
         log::info!("2-way sync: found {} songs on Spotify, {} songs on YouTube Music", sp_tracks.len(), ytm_tracks.len());
 
         let snap_path = self.data_dir.join("liked_sync_snapshot.json");
-        let snapshot: HashSet<String> = std::fs::read(&snap_path)
+        let snapshot: LikedSnapshot = std::fs::read(&snap_path)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        let has_snap = !snapshot.is_empty();
+        let has_snap = !snapshot.sp_keys.is_empty() || !snapshot.yt_ids.is_empty();
 
         // 3. Compare Spotify and YouTube Music using snapshot to distinguish new likes vs unlikes.
         let mut to_add_ytm: Vec<Track> = Vec::new();
@@ -510,7 +522,7 @@ impl Transfer {
             });
             if !already_on_ytm {
                 let k = Self::sync_key(&sp.name, &sp.artist_line());
-                if has_snap && snapshot.contains(&k) {
+                if has_snap && snapshot.sp_keys.contains(&k) {
                     to_unlike_sp.push(sp.clone());
                 } else {
                     to_add_ytm.push(sp.clone());
@@ -527,8 +539,7 @@ impl Transfer {
                         && yt.artists.iter().any(|a| sp.artists.iter().any(|sa| sa.eq_ignore_ascii_case(&a.name))))
             });
             if !already_on_sp {
-                let k = Self::sync_key(&yt.title, &yt.artist_line());
-                if has_snap && snapshot.contains(&k) {
+                if has_snap && snapshot.yt_ids.contains(&yt.id) {
                     to_unlike_ytm.push(yt.clone());
                 } else {
                     to_add_sp.push(yt.clone());
@@ -545,24 +556,25 @@ impl Transfer {
         );
 
         let mut changed_ytm = 0;
-        let mut next_snap: HashSet<String> = sp_tracks
-            .iter()
-            .filter(|sp| {
-                ytm_tracks.iter().any(|yt| {
-                    matches(yt, sp)
-                        || (yt.title.eq_ignore_ascii_case(&sp.name)
-                            && yt.artists.iter().any(|a| sp.artists.iter().any(|sa| sa.eq_ignore_ascii_case(&a.name))))
-                })
-            })
-            .map(|sp| Self::sync_key(&sp.name, &sp.artist_line()))
-            .collect();
+        let mut next_snap = LikedSnapshot::default();
+        for sp in &sp_tracks {
+            if let Some(yt) = ytm_tracks.iter().find(|yt| {
+                matches(yt, sp)
+                    || (yt.title.eq_ignore_ascii_case(&sp.name)
+                        && yt.artists.iter().any(|a| sp.artists.iter().any(|sa| sa.eq_ignore_ascii_case(&a.name))))
+            }) {
+                next_snap.sp_keys.insert(Self::sync_key(&sp.name, &sp.artist_line()));
+                next_snap.yt_ids.insert(yt.id.clone());
+            }
+        }
 
         // Oldest first so newest appears on top in YouTube Music
         for sp in to_add_ytm.iter().rev() {
             if let Some(yt_track) = match_spotify_track(api, sp).await {
                 if let Ok(()) = crate::ytm::set_like(api, &yt_track.id, true).await {
                     changed_ytm += 1;
-                    next_snap.insert(Self::sync_key(&sp.name, &sp.artist_line()));
+                    next_snap.sp_keys.insert(Self::sync_key(&sp.name, &sp.artist_line()));
+                    next_snap.yt_ids.insert(yt_track.id.clone());
                     tokio::time::sleep(Duration::from_millis(180)).await;
                 }
             }
@@ -570,7 +582,7 @@ impl Transfer {
         for yt in &to_unlike_ytm {
             if let Ok(()) = crate::ytm::set_like(api, &yt.id, false).await {
                 changed_ytm += 1;
-                next_snap.remove(&Self::sync_key(&yt.title, &yt.artist_line()));
+                next_snap.yt_ids.remove(&yt.id);
                 tokio::time::sleep(Duration::from_millis(150)).await;
             }
         }
@@ -580,14 +592,15 @@ impl Transfer {
         for yt in to_add_sp.iter().rev() {
             if let Ok(()) = client.sync_like(&yt.title, &yt.artist_line(), true).await {
                 changed_sp += 1;
-                next_snap.insert(Self::sync_key(&yt.title, &yt.artist_line()));
+                next_snap.sp_keys.insert(Self::sync_key(&yt.title, &yt.artist_line()));
+                next_snap.yt_ids.insert(yt.id.clone());
                 tokio::time::sleep(Duration::from_millis(120)).await;
             }
         }
         for sp in &to_unlike_sp {
             if let Ok(()) = client.sync_like(&sp.name, &sp.artist_line(), false).await {
                 changed_sp += 1;
-                next_snap.remove(&Self::sync_key(&sp.name, &sp.artist_line()));
+                next_snap.sp_keys.remove(&Self::sync_key(&sp.name, &sp.artist_line()));
                 tokio::time::sleep(Duration::from_millis(120)).await;
             }
         }

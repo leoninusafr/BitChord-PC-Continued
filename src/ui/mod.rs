@@ -1221,6 +1221,9 @@ impl App {
             Page::Library(LibTab::Songs) => {
                 if self.logged_in {
                     self.visit_list(LIKED_MUSIC, false);
+                    if self.spotify_two_way_sync && !self.two_way_syncing && self.transfer.cookie().is_some() {
+                        self.actions.push(Action::StartTwoWayLikedSync);
+                    }
                 }
                 None
             }
@@ -1826,7 +1829,7 @@ impl eframe::App for App {
         self.sync_discord();
         self.sync_lastfm();
         self.sync_listenbrainz();
-        self.sync_spotify_auto();
+        self.sync_spotify_auto(ctx);
         self.sync_server_queue(ctx, now);
         self.tick_updates(ctx, now);
         if let Some(cur_id) = self.current_id().map(str::to_owned)

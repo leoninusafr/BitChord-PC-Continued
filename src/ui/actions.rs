@@ -340,7 +340,6 @@ impl App {
             }
             Action::Open(Target::Album(id)) => self.go(Page::Album(id)),
             Action::Open(Target::Playlist(id)) => {
-                self.bump_playlist_mru(&id);
                 if let Some(sp_id) = id.strip_prefix("sp:") {
                     let entry = {
                         let acc = self.transfer.account.lock().unwrap();
@@ -436,10 +435,11 @@ impl App {
 
                 // Also sync like/unlike to Spotify in the background if connected!
                 let xfer = self.transfer.clone();
+                let yt_id = t.id.clone();
                 let title = t.title.clone();
                 let artist = t.artists.first().map(|a| a.name.clone()).unwrap_or_default();
                 self.backend.spawn(async move {
-                    xfer.sync_like_to_spotify(&title, &artist, like).await;
+                    xfer.sync_like_to_spotify(&yt_id, &title, &artist, like).await;
                 });
             }
             Action::LikeMany(tracks, like) => {
