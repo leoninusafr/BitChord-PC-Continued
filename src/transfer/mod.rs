@@ -70,6 +70,8 @@ pub enum Dest {
 struct LikedSnapshot {
     sp_keys: HashSet<String>,
     yt_ids: HashSet<String>,
+    #[serde(default)]
+    pending_sp_unlikes: HashSet<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -456,17 +458,19 @@ impl Transfer {
     pub async fn sync_like_to_spotify(&self, yt_id: &str, title: &str, artist: &str, like: bool) {
         let snap_path = self.data_dir.join("liked_sync_snapshot.json");
         let key = Self::sync_key(title, artist);
+        let title_key = title.trim().to_lowercase();
         let mut snap: LikedSnapshot = std::fs::read_to_string(&snap_path)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
         if like {
             snap.sp_keys.insert(key);
+            snap.pending_sp_unlikes.remove(&title_key);
             if !yt_id.is_empty() {
                 snap.yt_ids.insert(yt_id.to_owned());
             }
         } else {
-            snap.sp_keys.remove(&key);
+            snap.pending_sp_unlikes.insert(title_key);
             if !yt_id.is_empty() {
                 snap.yt_ids.remove(yt_id);
             }
@@ -546,7 +550,8 @@ impl Transfer {
             });
             if !already_on_ytm {
                 let k = Self::sync_key(&sp.name, &sp.artist_line());
-                if has_snap && snapshot.sp_keys.contains(&k) {
+                let title_k = sp.name.trim().to_lowercase();
+                if (has_snap && snapshot.sp_keys.contains(&k)) || snapshot.pending_sp_unlikes.contains(&title_k) {
                     to_unlike_sp.push(sp.clone());
                 } else {
                     to_add_ytm.push(sp.clone());
@@ -626,10 +631,23 @@ impl Transfer {
             }
         }
         for sp in &to_unlike_sp {
-            if let Ok(()) = client.sync_like(&sp.name, &sp.artist_line(), false).await {
-                changed_sp += 1;
-                next_snap.sp_keys.remove(&Self::sync_key(&sp.name, &sp.artist_line()));
-                tokio::time::sleep(Duration::from_millis(120)).await;
+            let res = if let Some(uri) = &sp.uri {
+                client.set_library_uri(uri, false).await
+            } else {
+                client.sync_like(&sp.name, &sp.artist_line(), false).await
+            };
+            let title_k = sp.name.trim().to_lowercase();
+            match res {
+                Ok(()) => {
+                    changed_sp += 1;
+                    next_snap.sp_keys.remove(&Self::sync_key(&sp.name, &sp.artist_line()));
+                    next_snap.pending_sp_unlikes.remove(&title_k);
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                }
+                Err(e) => {
+                    log::warn!("2-way sync: failed to unlike \"{}\" on Spotify: {e:#}", sp.name);
+                    next_snap.pending_sp_unlikes.insert(title_k);
+                }
             }
         }
 
@@ -1713,7 +1731,7 @@ mod tests {
     }
 
     fn track(name: &str, artists: &[&str]) -> Track {
-        Track { name: name.into(), artists: artists.iter().map(|a| a.to_string()).collect(), local: false, art: None, duration: None }
+        Track { name: name.into(), artists: artists.iter().map(|a| a.to_string()).collect(), local: false, art: None, duration: None, uri: None }
     }
 
     #[test]
@@ -1882,7 +1900,7 @@ mod live {
         for q in ["drake", "taylor swift", "the weeknd", "kendrick lamar", "billie eilish", "travis scott", "sza", "bad bunny", "doja cat", "post malone", "ariana grande", "frank ocean", "tyler the creator", "lana del rey", "j cole"] {
             for t in crate::ytm::search_songs(&api, q, false).await.unwrap_or_default() {
                 if tracks.len() < n && !tracks.iter().any(|x| x.name == t.title) {
-                    tracks.push(super::Track { name: t.title.clone(), artists: t.artists.iter().map(|a| a.name.clone()).collect(), local: false, art: None, duration: None });
+                    tracks.push(super::Track { name: t.title.clone(), artists: t.artists.iter().map(|a| a.name.clone()).collect(), local: false, art: None, duration: None, uri: None });
                 }
             }
         }
@@ -2206,7 +2224,7 @@ mod live {
         ];
         let mut sure = 0;
         for (name, artists) in songs {
-            let t = super::Track { name: name.to_string(), artists: artists.iter().map(|a| a.to_string()).collect(), local: false, art: None, duration: None };
+            let t = super::Track { name: name.to_string(), artists: artists.iter().map(|a| a.to_string()).collect(), local: false, art: None, duration: None, uri: None };
             let r = super::search_song(&api, &t).await.unwrap();
             println!("{name} -> {:?}", r.as_ref().map(|(h, s)| (h.title.clone(), h.artist_line(), *s)));
             sure += r.is_some_and(|(_, s)| s) as usize;

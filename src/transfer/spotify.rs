@@ -49,6 +49,9 @@ pub struct Track {
     /// Length in seconds, when Spotify gives one.
     #[serde(default)]
     pub duration: Option<u32>,
+    /// Spotify track URI (e.g. `spotify:track:...`), when known.
+    #[serde(default)]
+    pub uri: Option<String>,
 }
 
 impl Track {
@@ -452,10 +455,16 @@ impl Client {
         let Some(id) = track_id else {
             anyhow::bail!("Track \"{title}\" ({artist}) not found on Spotify");
         };
+        self.set_library_uri(&format!("spotify:track:{id}"), like).await
+    }
+
+    /// Likes or unlikes an exact Spotify track URI (`spotify:track:...`) in the user's library.
+    pub async fn set_library_uri(&self, uri: &str, like: bool) -> Result<()> {
+        let id = uri.strip_prefix("spotify:track:").unwrap_or(uri);
         let (op, vars) = if like {
-            ("addToLibrary", json!({ "libraryItemUris": [format!("spotify:track:{id}")], "interactionId": Value::Null }))
+            ("addToLibrary", json!({ "libraryItemUris": [uri], "interactionId": Value::Null }))
         } else {
-            ("removeFromLibrary", json!({ "libraryItemUris": [format!("spotify:track:{id}")] }))
+            ("removeFromLibrary", json!({ "libraryItemUris": [uri] }))
         };
         if self.hashes.ops.contains_key(op) {
             let res = self.query(op, vars).await?;
@@ -504,6 +513,7 @@ impl Client {
         let parse_track = |d: &Value| -> Option<(String, Track)> {
             let name = d["name"].as_str()?.trim().to_string();
             let id = d["uri"].as_str().and_then(|u| u.strip_prefix("spotify:track:")).unwrap_or_default().to_string();
+            let uri = d["uri"].as_str().map(str::to_owned).or_else(|| (!id.is_empty()).then(|| format!("spotify:track:{id}")));
             let artists: Vec<String> = d["artists"]["items"]
                 .as_array()
                 .map(|arr| arr.iter().filter_map(|a| a["profile"]["name"].as_str().map(String::from)).collect())
@@ -517,7 +527,7 @@ impl Client {
                 .and_then(|img| img["url"].as_str())
                 .map(String::from);
             let duration = d["duration"]["totalMilliseconds"].as_u64().map(|ms| ((ms + 500) / 1000) as u32);
-            Some((id, Track { name, artists, local: false, art, duration }))
+            Some((id, Track { name, artists, local: false, art, duration, uri }))
         };
 
         let mut tracks: Vec<(String, Track)> = Vec::new();
@@ -772,8 +782,12 @@ fn parse_track(item: &Value) -> Option<Track> {
     let name = track["name"].as_str()?.trim();
     if track["__typename"] == "LocalTrack" {
         let artists = split_artists(track["artistName"].as_str().unwrap_or_default());
-        return (!name.is_empty()).then(|| Track { name: name.to_owned(), artists, local: true, art: None, duration: None });
+        return (!name.is_empty()).then(|| Track { name: name.to_owned(), artists, local: true, art: None, duration: None, uri: None });
     }
+    let uri = track["uri"]
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| track["id"].as_str().map(|id| format!("spotify:track:{id}")));
     let artists = track["artists"]["items"].as_array().or(track["artists"].as_array())?;
     let artists: Vec<String> = artists
         .iter()
@@ -787,7 +801,7 @@ fn parse_track(item: &Value) -> Option<Track> {
         .into_iter()
         .find_map(Value::as_u64)
         .map(|ms| ((ms + 500) / 1000) as u32);
-    (!name.is_empty() && !artists.is_empty()).then(|| Track { name: name.to_owned(), artists, local: false, art, duration })
+    (!name.is_empty() && !artists.is_empty()).then(|| Track { name: name.to_owned(), artists, local: false, art, duration, uri })
 }
 
 /// A local file's artist field, which lists every artist in one string.

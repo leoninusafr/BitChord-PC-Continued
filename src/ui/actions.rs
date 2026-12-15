@@ -37,6 +37,7 @@ impl App {
                                 local: false,
                                 art: tr.thumbs.first().map(|th| th.url.clone()),
                                 duration: tr.duration,
+                                uri: None,
                             }
                         }).collect();
                         self.apply(Action::PlaySpotifyPlaylist(sp_tracks, i));
@@ -347,6 +348,7 @@ impl App {
                         local: false,
                         art: t.thumbs.first().map(|th| th.url.clone()),
                         duration: t.duration,
+                        uri: None,
                     };
                     self.apply(Action::PlaySpotify(st));
                     return;

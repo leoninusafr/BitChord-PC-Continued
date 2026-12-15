@@ -757,6 +757,7 @@ fn friends_content(app: &mut App, ui: &mut Ui) {
                     local: false,
                     art: friend.track_art().map(str::to_string),
                     duration: None,
+                    uri: None,
                 };
 
                 let track_for_menu = sp_track.clone();
