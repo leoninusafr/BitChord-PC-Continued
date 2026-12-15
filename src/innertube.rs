@@ -23,11 +23,16 @@ pub struct Stream {
 /// A format's loudness relative to YouTube's target, falling back to the track-level
 /// figure in `playerConfig.audioConfig`.
 pub fn loudness(resp: &Value, format: &Value) -> Option<f32> {
-    format["loudnessDb"].as_f64().map(|v| v as f32).or_else(|| {
-        let a = &resp["playerConfig"]["audioConfig"];
-        let track = a["trackAbsoluteLoudnessLkfs"].as_f64().or_else(|| a["perceptualLoudnessDb"].as_f64())?;
-        Some((track - a["loudnessTargetLkfs"].as_f64().unwrap_or(-14.0)) as f32)
-    })
+    format["loudnessDb"]
+        .as_f64()
+        .or_else(|| resp["playerConfig"]["audioConfig"]["loudnessDb"].as_f64())
+        .or_else(|| resp["playerConfig"]["audioConfig"]["perceptualLoudnessDb"].as_f64())
+        .map(|v| v as f32)
+        .or_else(|| {
+            let a = &resp["playerConfig"]["audioConfig"];
+            let track = a["trackAbsoluteLoudnessLkfs"].as_f64()?;
+            Some((track - a["loudnessTargetLkfs"].as_f64().unwrap_or(-14.0)) as f32)
+        })
 }
 
 /// The Android VR client's queue for an album's playlist (`OLAK5uy_…`). Unlike the web

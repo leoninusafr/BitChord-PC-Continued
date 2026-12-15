@@ -736,7 +736,7 @@ fn norm_gain(status: &AudioStatus, shared: Option<&Shared>) -> f32 {
         return 1.0;
     }
     match shared.and_then(|s| s.loudness_db) {
-        Some(db) if db.is_finite() => 10f32.powf((-db).clamp(-24.0, 6.0) / 20.0),
+        Some(db) if db.is_finite() => 10f32.powf((-db).clamp(-24.0, 9.0) / 20.0),
         _ => 1.0,
     }
 }
@@ -1540,14 +1540,14 @@ mod tests {
     }
 
     #[test]
-    fn normalization_only_turns_loud_tracks_down() {
+    fn normalization_balances_loud_and_quiet_tracks() {
         let status = AudioStatus::default();
         let loud = Shared::new(1, 0, Some(7.29), crate::stream::Format::Aac, None, false);
         let quiet = Shared::new(1, 0, Some(-4.0), crate::stream::Format::Aac, None, false);
         let unknown = Shared::new(1, 0, None, crate::stream::Format::Aac, None, false);
         status.normalize.store(true, Ordering::Relaxed);
         assert!((norm_gain(&status, Some(&loud)) - 0.432).abs() < 0.001);
-        assert_eq!(norm_gain(&status, Some(&quiet)), 1.0);
+        assert!((norm_gain(&status, Some(&quiet)) - 1.585).abs() < 0.002);
         assert_eq!(norm_gain(&status, Some(&unknown)), 1.0);
         assert_eq!(norm_gain(&status, None), 1.0);
         status.normalize.store(false, Ordering::Relaxed);
