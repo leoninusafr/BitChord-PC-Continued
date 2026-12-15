@@ -163,9 +163,17 @@ impl App {
         if self.spotify_sync_playlists || self.spotify_sync_artists {
             self.transfer.ensure_account(&self.backend);
         }
-        if self.spotify_two_way_sync && !self.spotify_auto_synced && !self.two_way_syncing {
-            self.spotify_auto_synced = true;
-            self.actions.push(super::Action::StartTwoWayLikedSync);
+        if self.spotify_two_way_sync && !self.two_way_syncing {
+            static LAST_POLL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+            let due = {
+                let guard = LAST_POLL.lock().unwrap();
+                guard.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(45))
+            };
+            if !self.spotify_auto_synced || due {
+                self.spotify_auto_synced = true;
+                *LAST_POLL.lock().unwrap() = Some(std::time::Instant::now());
+                self.actions.push(super::Action::StartTwoWayLikedSync);
+            }
         }
     }
 

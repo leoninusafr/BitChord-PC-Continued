@@ -433,8 +433,27 @@ impl Transfer {
         });
     }
 
+    fn sync_key(title: &str, artist: &str) -> String {
+        format!("{}|{}", title.trim().to_lowercase(), artist.trim().to_lowercase())
+    }
+
     /// Two-way sync: likes or unlikes track in Spotify if user is connected to Spotify.
     pub async fn sync_like_to_spotify(&self, title: &str, artist: &str, like: bool) {
+        let snap_path = self.data_dir.join("liked_sync_snapshot.json");
+        let key = Self::sync_key(title, artist);
+        let mut snap: std::collections::HashSet<String> = std::fs::read_to_string(&snap_path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        if like {
+            snap.insert(key);
+        } else {
+            snap.remove(&key);
+        }
+        if let Ok(json) = serde_json::to_string(&snap) {
+            let _ = std::fs::write(&snap_path, json);
+        }
+
         match self.spotify_client().await {
             Ok(client) => match client.sync_like(title, artist, like).await {
                 Ok(()) => log::info!("spotify: {} \"{title}\" ({artist})", if like { "liked" } else { "unliked" }),
@@ -473,8 +492,16 @@ impl Transfer {
 
         log::info!("2-way sync: found {} songs on Spotify, {} songs on YouTube Music", sp_tracks.len(), ytm_tracks.len());
 
-        // 3. Find missing items on both sides (skip if already on both)
-        let mut missing_on_ytm: Vec<Track> = Vec::new();
+        let snap_path = self.data_dir.join("liked_sync_snapshot.json");
+        let snapshot: HashSet<String> = std::fs::read(&snap_path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let has_snap = !snapshot.is_empty();
+
+        // 3. Compare Spotify and YouTube Music using snapshot to distinguish new likes vs unlikes.
+        let mut to_add_ytm: Vec<Track> = Vec::new();
+        let mut to_unlike_sp: Vec<Track> = Vec::new();
         for sp in &sp_tracks {
             let already_on_ytm = ytm_tracks.iter().any(|yt| {
                 matches(yt, sp)
@@ -482,11 +509,17 @@ impl Transfer {
                         && yt.artists.iter().any(|a| sp.artists.iter().any(|sa| sa.eq_ignore_ascii_case(&a.name))))
             });
             if !already_on_ytm {
-                missing_on_ytm.push(sp.clone());
+                let k = Self::sync_key(&sp.name, &sp.artist_line());
+                if has_snap && snapshot.contains(&k) {
+                    to_unlike_sp.push(sp.clone());
+                } else {
+                    to_add_ytm.push(sp.clone());
+                }
             }
         }
 
-        let mut missing_on_spotify: Vec<YtTrack> = Vec::new();
+        let mut to_add_sp: Vec<YtTrack> = Vec::new();
+        let mut to_unlike_ytm: Vec<YtTrack> = Vec::new();
         for yt in &ytm_tracks {
             let already_on_sp = sp_tracks.iter().any(|sp| {
                 matches(yt, sp)
@@ -494,34 +527,77 @@ impl Transfer {
                         && yt.artists.iter().any(|a| sp.artists.iter().any(|sa| sa.eq_ignore_ascii_case(&a.name))))
             });
             if !already_on_sp {
-                missing_on_spotify.push(yt.clone());
-            }
-        }
-
-        log::info!("2-way sync: {} to add to YouTube Music, {} to add to Spotify", missing_on_ytm.len(), missing_on_spotify.len());
-
-        let mut added_to_ytm = 0;
-        // Oldest first so newest appears on top in YouTube Music
-        for sp in missing_on_ytm.iter().rev() {
-            if let Some(yt_track) = match_spotify_track(api, sp).await {
-                if let Ok(()) = crate::ytm::set_like(api, &yt_track.id, true).await {
-                    added_to_ytm += 1;
-                    tokio::time::sleep(Duration::from_millis(180)).await;
+                let k = Self::sync_key(&yt.title, &yt.artist_line());
+                if has_snap && snapshot.contains(&k) {
+                    to_unlike_ytm.push(yt.clone());
+                } else {
+                    to_add_sp.push(yt.clone());
                 }
             }
         }
 
-        let mut added_to_spotify = 0;
+        log::info!(
+            "2-way sync: +{} / -{} for YTM, +{} / -{} for Spotify",
+            to_add_ytm.len(),
+            to_unlike_ytm.len(),
+            to_add_sp.len(),
+            to_unlike_sp.len()
+        );
+
+        let mut changed_ytm = 0;
+        let mut next_snap: HashSet<String> = sp_tracks
+            .iter()
+            .filter(|sp| {
+                ytm_tracks.iter().any(|yt| {
+                    matches(yt, sp)
+                        || (yt.title.eq_ignore_ascii_case(&sp.name)
+                            && yt.artists.iter().any(|a| sp.artists.iter().any(|sa| sa.eq_ignore_ascii_case(&a.name))))
+                })
+            })
+            .map(|sp| Self::sync_key(&sp.name, &sp.artist_line()))
+            .collect();
+
+        // Oldest first so newest appears on top in YouTube Music
+        for sp in to_add_ytm.iter().rev() {
+            if let Some(yt_track) = match_spotify_track(api, sp).await {
+                if let Ok(()) = crate::ytm::set_like(api, &yt_track.id, true).await {
+                    changed_ytm += 1;
+                    next_snap.insert(Self::sync_key(&sp.name, &sp.artist_line()));
+                    tokio::time::sleep(Duration::from_millis(180)).await;
+                }
+            }
+        }
+        for yt in &to_unlike_ytm {
+            if let Ok(()) = crate::ytm::set_like(api, &yt.id, false).await {
+                changed_ytm += 1;
+                next_snap.remove(&Self::sync_key(&yt.title, &yt.artist_line()));
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
+        }
+
+        let mut changed_sp = 0;
         // Oldest first so newest liked songs land at the top on Spotify too.
-        for yt in missing_on_spotify.iter().rev() {
+        for yt in to_add_sp.iter().rev() {
             if let Ok(()) = client.sync_like(&yt.title, &yt.artist_line(), true).await {
-                added_to_spotify += 1;
+                changed_sp += 1;
+                next_snap.insert(Self::sync_key(&yt.title, &yt.artist_line()));
+                tokio::time::sleep(Duration::from_millis(120)).await;
+            }
+        }
+        for sp in &to_unlike_sp {
+            if let Ok(()) = client.sync_like(&sp.name, &sp.artist_line(), false).await {
+                changed_sp += 1;
+                next_snap.remove(&Self::sync_key(&sp.name, &sp.artist_line()));
                 tokio::time::sleep(Duration::from_millis(120)).await;
             }
         }
 
-        log::info!("2-way sync finished: {added_to_ytm} added to YTM, {added_to_spotify} added to Spotify");
-        Ok((added_to_ytm, added_to_spotify))
+        if let Ok(bytes) = serde_json::to_vec(&next_snap) {
+            let _ = std::fs::write(&snap_path, bytes);
+        }
+
+        log::info!("2-way sync finished: {changed_ytm} YTM changes, {changed_sp} Spotify changes");
+        Ok((changed_ytm, changed_sp))
     }
 
     /// Refresh Spotify library in the background.

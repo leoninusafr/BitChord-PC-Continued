@@ -129,11 +129,10 @@ impl App {
             Action::TwoWayLikedSyncFinished(res) => {
                 self.two_way_syncing = false;
                 match res {
-                    Ok((added_ytm, _added_sp)) => {
-                        if added_ytm > 0 {
+                    Ok((changed_ytm, _changed_sp)) => {
+                        if changed_ytm > 0 {
                             self.request_liked(true);
                         }
-                        self.transfer.load_account(&self.backend);
                     }
                     Err(e) => {
                         self.toast(format!("Spotify Sync failed: {e}"));

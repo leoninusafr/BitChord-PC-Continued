@@ -1168,8 +1168,11 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
         return base;
     }
     // Picking: the cover (left 54 px) plays, the rest of the row picks.
+    let show_heart = o.queue_remove.is_none() && !o.pick && rect.width() > 360.0;
+    let heart_cx = if t.duration.is_some() { rect.right() - 90.0 } else { rect.right() - 50.0 };
     let hit_left = if o.pick && o.number.is_none() { rect.left() + 54.0 } else { rect.left() };
-    let hit_rect = Rect::from_min_max(pos2(hit_left, rect.top()), pos2(rect.right() - 42.0, rect.bottom()));
+    let hit_right = if show_heart { heart_cx - 16.0 } else { rect.right() - 42.0 };
+    let hit_rect = Rect::from_min_max(pos2(hit_left, rect.top()), pos2(hit_right, rect.bottom()));
     let resp = named(ui.interact(hit_rect, base.id.with("play"), Sense::click_and_drag()), &t.title).on_hover_cursor(egui::CursorIcon::PointingHand);
     if !o.drag && resp.drag_started() {
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("song-drag-payload"), Some(t.clone())));
@@ -1243,7 +1246,9 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
         x += 54.0;
     }
     let dur_right = rect.right() - 36.0;
-    let text_right = if o.queue_remove.is_some() && o.hide_duration_hover && base.contains_pointer() {
+    let text_right = if show_heart {
+        heart_cx - 20.0
+    } else if o.queue_remove.is_some() && o.hide_duration_hover && base.contains_pointer() {
         rect.right() - 62.0
     } else if o.queue_remove.is_some() {
         dur_right - 38.0
@@ -1299,6 +1304,28 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
             if r.clicked() {
                 acts.push(Action::Open(Target::Album(id.clone())));
             }
+        }
+    }
+    if show_heart {
+        let heart_rect = Rect::from_center_size(pos2(heart_cx, cy), Vec2::splat(26.0));
+        let label = if o.liked { "Remove from Liked Songs" } else { "Save to Liked Songs" };
+        let hr = named(ui.interact(heart_rect, base.id.with("heart"), Sense::click()), label)
+            .on_hover_text(label)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let vis = if o.liked { 1.0 } else { h.max(if hr.hovered() { 1.0 } else { 0.0 }) };
+        if vis > 0.02 {
+            let glyph = if o.liked { super::glyphs::HEART_FILLED } else { super::glyphs::HEART };
+            let col = if o.liked {
+                o.accent
+            } else if hr.hovered() {
+                theme::text()
+            } else {
+                theme::with_alpha(theme::text_dim(), vis)
+            };
+            super::glyphs::draw(ui, heart_rect.center(), 14.0, glyph, col);
+        }
+        if hr.clicked() {
+            acts.push(Action::Like(t.clone(), !o.liked));
         }
     }
     if let Some(d) = t.duration
