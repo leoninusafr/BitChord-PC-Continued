@@ -194,10 +194,10 @@ pub enum Action {
     UnblockTrack(String),
     /// Unblock a previously blocked artist.
     UnblockArtist(String),
-    /// Trigger 2-Way Liked Songs Sync between Spotify and YouTube Music
-    StartTwoWayLikedSync,
-    /// Result of 2-way sync
-    TwoWayLikedSyncFinished(Result<(usize, usize), String>),
+    /// Trigger 2-Way Liked Songs Sync between Spotify and YouTube Music (`true` = manual)
+    StartTwoWayLikedSync(bool),
+    /// Result of 2-way sync (`manual`, result)
+    TwoWayLikedSyncFinished(bool, Result<crate::transfer::TwoWaySyncResult, String>),
 }
 
 enum Dialog {
@@ -1222,7 +1222,7 @@ impl App {
                 if self.logged_in {
                     self.visit_list(LIKED_MUSIC, false);
                     if self.spotify_two_way_sync && !self.two_way_syncing && self.transfer.cookie().is_some() {
-                        self.actions.push(Action::StartTwoWayLikedSync);
+                        self.actions.push(Action::StartTwoWayLikedSync(false));
                     }
                 }
                 None

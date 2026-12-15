@@ -1459,7 +1459,7 @@ pub fn settings_section(app: &mut App, ui: &mut Ui) {
             if pill(ui, sync_label, Some(icon::HEART), false).clicked() && !app.two_way_syncing {
                 app.transfer.ensure_account(&app.backend);
                 if app.spotify_two_way_sync {
-                    app.actions.push(Action::StartTwoWayLikedSync);
+                    app.actions.push(Action::StartTwoWayLikedSync(true));
                 }
             }
         }

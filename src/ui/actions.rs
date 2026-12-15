@@ -102,17 +102,23 @@ impl App {
                     }
                 }
             }
-            Action::StartTwoWayLikedSync => {
+            Action::StartTwoWayLikedSync(manual) => {
                 if self.two_way_syncing {
-                    self.toast("Spotify Sync is already running in background...");
+                    if manual {
+                        self.toast("Spotify Sync is already running in background...");
+                    }
                     return;
                 }
                 if !self.logged_in {
-                    self.toast("Sign in to YouTube Music first");
+                    if manual {
+                        self.toast("Sign in to YouTube Music first");
+                    }
                     return;
                 }
                 if self.transfer.cookie().is_none() {
-                    self.toast("Sign in to Spotify in Library -> Spotify first");
+                    if manual {
+                        self.toast("Sign in to Spotify in Library -> Spotify first");
+                    }
                     return;
                 }
                 self.two_way_syncing = true;
@@ -121,21 +127,35 @@ impl App {
                 let bg_actions = self.bg_actions.clone();
                 let b = self.backend.clone();
                 self.backend.spawn(async move {
-                    let res = xfer.sync_likes_two_way(&api).await.map_err(|e| e.to_string());
-                    bg_actions.lock().unwrap().push(Action::TwoWayLikedSyncFinished(res));
+                    let res = xfer.sync_likes_two_way(&api).await.map_err(|e| format!("{e:#}"));
+                    bg_actions.lock().unwrap().push(Action::TwoWayLikedSyncFinished(manual, res));
                     b.wake();
                 });
             }
-            Action::TwoWayLikedSyncFinished(res) => {
+            Action::TwoWayLikedSyncFinished(manual, res) => {
                 self.two_way_syncing = false;
                 match res {
-                    Ok((changed_ytm, _changed_sp)) => {
-                        if changed_ytm > 0 {
-                            self.request_liked(true);
+                    Ok(r) => {
+                        if !r.added_ytm.is_empty() {
+                            self.set_liked(&r.added_ytm, true);
+                        }
+                        if !r.removed_ytm.is_empty() {
+                            self.set_liked(&r.removed_ytm, false);
+                        }
+                        if manual {
+                            self.toast(format!(
+                                "Liked Songs synced (+{} / -{} in BitChord, {} on Spotify)",
+                                r.added_ytm.len(),
+                                r.removed_ytm.len(),
+                                r.changed_sp
+                            ));
                         }
                     }
                     Err(e) => {
-                        self.toast(format!("Spotify Sync failed: {e}"));
+                        log::warn!("Spotify 2-way sync failed: {e}");
+                        if manual {
+                            self.toast(format!("Spotify Sync failed: {e}"));
+                        }
                     }
                 }
             }

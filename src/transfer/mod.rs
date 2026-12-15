@@ -72,6 +72,13 @@ struct LikedSnapshot {
     yt_ids: HashSet<String>,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct TwoWaySyncResult {
+    pub added_ytm: Vec<YtTrack>,
+    pub removed_ytm: Vec<YtTrack>,
+    pub changed_sp: usize,
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub enum Phase {
     Reading,
@@ -488,13 +495,21 @@ impl Transfer {
     pub async fn sync_likes_two_way(
         self: &Arc<Self>,
         api: &crate::ytmapi::Api,
-    ) -> Result<(usize, usize)> {
+    ) -> Result<TwoWaySyncResult> {
         let _cookie = self.cookie().ok_or_else(|| anyhow::anyhow!("Not signed in to Spotify"))?;
-        let client = self.spotify_client().await?;
+        let mut client = self.spotify_client().await?;
 
-        // 1. Fetch Spotify Liked Songs
+        // 1. Fetch Spotify Liked Songs (retry once with a fresh client if cached session went stale)
         log::info!("2-way sync: fetching Spotify liked songs");
-        let sp_playlist = client.liked(|_, _| {}).await.context("Failed to read Spotify Liked Songs")?;
+        let sp_playlist = match client.liked(|_, _| {}).await {
+            Ok(p) => p,
+            Err(first_err) => {
+                log::warn!("2-way sync: Spotify liked() failed, refreshing session: {first_err:#}");
+                *self.spotify_client.lock().unwrap() = None;
+                client = self.spotify_client().await?;
+                client.liked(|_, _| {}).await.context("Failed to read Spotify Liked Songs")?
+            }
+        };
         let sp_tracks = sp_playlist.tracks;
 
         // 2. Fetch YouTube Music Liked Music
@@ -555,7 +570,8 @@ impl Transfer {
             to_unlike_sp.len()
         );
 
-        let mut changed_ytm = 0;
+        let mut added_ytm: Vec<YtTrack> = Vec::new();
+        let mut removed_ytm: Vec<YtTrack> = Vec::new();
         let mut next_snap = LikedSnapshot::default();
         for sp in &sp_tracks {
             if let Some(yt) = ytm_tracks.iter().find(|yt| {
@@ -572,17 +588,20 @@ impl Transfer {
         for sp in to_add_ytm.iter().rev() {
             if let Some(yt_track) = match_spotify_track(api, sp).await {
                 if let Ok(()) = crate::ytm::set_like(api, &yt_track.id, true).await {
-                    changed_ytm += 1;
                     next_snap.sp_keys.insert(Self::sync_key(&sp.name, &sp.artist_line()));
                     next_snap.yt_ids.insert(yt_track.id.clone());
+                    added_ytm.push(yt_track);
                     tokio::time::sleep(Duration::from_millis(180)).await;
                 }
             }
         }
+        // Reverse so newest is first for Lists::set_liked
+        added_ytm.reverse();
+
         for yt in &to_unlike_ytm {
             if let Ok(()) = crate::ytm::set_like(api, &yt.id, false).await {
-                changed_ytm += 1;
                 next_snap.yt_ids.remove(&yt.id);
+                removed_ytm.push(yt.clone());
                 tokio::time::sleep(Duration::from_millis(150)).await;
             }
         }
@@ -609,8 +628,12 @@ impl Transfer {
             let _ = std::fs::write(&snap_path, bytes);
         }
 
-        log::info!("2-way sync finished: {changed_ytm} YTM changes, {changed_sp} Spotify changes");
-        Ok((changed_ytm, changed_sp))
+        log::info!(
+            "2-way sync finished: +{} / -{} YTM changes, {changed_sp} Spotify changes",
+            added_ytm.len(),
+            removed_ytm.len()
+        );
+        Ok(TwoWaySyncResult { added_ytm, removed_ytm, changed_sp })
     }
 
     /// Refresh Spotify library in the background.

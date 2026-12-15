@@ -174,7 +174,7 @@ impl App {
                 if !self.spotify_auto_synced || due {
                     self.spotify_auto_synced = true;
                     *LAST_POLL.lock().unwrap() = Some(std::time::Instant::now());
-                    self.actions.push(super::Action::StartTwoWayLikedSync);
+                    self.actions.push(super::Action::StartTwoWayLikedSync(false));
                 }
             }
         }
