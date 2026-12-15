@@ -499,24 +499,31 @@ impl Transfer {
         api: &crate::ytmapi::Api,
     ) -> Result<TwoWaySyncResult> {
         let _cookie = self.cookie().ok_or_else(|| anyhow::anyhow!("Not signed in to Spotify"))?;
-        let mut client = self.spotify_client().await?;
+        let client = self.spotify_client().await?;
 
-        // 1. Fetch Spotify Liked Songs (retry once with a fresh client if cached session went stale)
-        log::info!("2-way sync: fetching Spotify liked songs");
-        let sp_playlist = match client.liked(|_, _| {}).await {
-            Ok(p) => p,
-            Err(first_err) => {
-                log::warn!("2-way sync: Spotify liked() failed, refreshing session: {first_err:#}");
-                *self.spotify_client.lock().unwrap() = None;
-                client = self.spotify_client().await?;
-                client.liked(|_, _| {}).await.context("Failed to read Spotify Liked Songs")?
+        // 1 & 2. Fetch Spotify Liked Songs and YouTube Music Liked Music in parallel (0 extra traffic)
+        log::info!("2-way sync: fetching Spotify & YouTube Music liked songs in parallel");
+        let sp_fut = async {
+            match client.liked(|_, _| {}).await {
+                Ok(p) => Ok((client, p)),
+                Err(first_err) => {
+                    log::warn!("2-way sync: Spotify liked() failed, refreshing session: {first_err:#}");
+                    *self.spotify_client.lock().unwrap() = None;
+                    let fresh = self.spotify_client().await?;
+                    let p = fresh.liked(|_, _| {}).await.context("Failed to read Spotify Liked Songs")?;
+                    Ok::<_, anyhow::Error>((fresh, p))
+                }
             }
         };
+        let ytm_fut = async {
+            crate::ytm::playlist(api, "LM", true, Some(20_000))
+                .await
+                .context("Failed to read YouTube Music Liked Music")
+        };
+        let (sp_res, ytm_res) = tokio::join!(sp_fut, ytm_fut);
+        let (client, sp_playlist) = sp_res?;
         let sp_tracks = sp_playlist.tracks;
-
-        // 2. Fetch YouTube Music Liked Music
-        log::info!("2-way sync: fetching YouTube Music liked music");
-        let lm = crate::ytm::playlist(api, "LM", true, Some(20_000)).await.context("Failed to read YouTube Music Liked Music")?;
+        let lm = ytm_res?;
         let ytm_tracks = lm.tracks;
 
         log::info!("2-way sync: found {} songs on Spotify, {} songs on YouTube Music", sp_tracks.len(), ytm_tracks.len());
