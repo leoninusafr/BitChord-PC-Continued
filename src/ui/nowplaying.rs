@@ -308,12 +308,14 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
             app.set_fullscreen(ui.ctx(), false);
         }
     }
-    let br_vis = theme::anim_bool(ui.ctx(), "np-br-fs-vis", active_mouse, 0.22);
+    let br_zone = Rect::from_min_max(pos2(area.right() - 160.0, area.bottom() - 100.0), pos2(area.right() + 20.0, area.bottom() + 20.0));
+    let near_br = hover_pos.is_some_and(|p| br_zone.contains(p));
+    let br_vis = theme::anim_bool(ui.ctx(), "np-br-fs-vis", active_mouse && near_br, 0.22);
     if br_vis > 0.02 {
         let br_btn_r = Rect::from_min_size(pos2(area.right() - 24.0, area.bottom() - 36.0), Vec2::splat(36.0));
         let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(br_btn_r).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)));
         bui.set_clip_rect(br_btn_r.expand(4.0));
-        bui.multiply_opacity(br_vis);
+        bui.multiply_opacity(br_vis * 0.80);
         let (glyph, tip) = if app.fullscreen {
             (icon::SHRINK, "Exit fullscreen (F / Esc)")
         } else {

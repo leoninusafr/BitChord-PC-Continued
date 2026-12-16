@@ -186,6 +186,54 @@ impl App {
         }
     }
 
+    pub(super) fn sync_connect(&mut self) {
+        let active = self.connect.snapshot.lock().unwrap().active_device_id.is_some();
+        if !active {
+            self.connect_last_push = None;
+            return;
+        }
+        let due = self.connect_last_push.is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(900));
+        if !due {
+            return;
+        }
+        self.connect_last_push = Some(std::time::Instant::now());
+        let playing = self.playing();
+        let position_ms = self.audio.status.position_smooth().as_millis() as u64;
+        let cur = self.current().cloned();
+        let duration_ms = cur.as_ref().and_then(|t| t.duration).map_or(0, |s| u64::from(s) * 1000);
+        let track = cur.map(|t| crate::connect::ConnectTrack {
+            id: t.id.clone(),
+            title: t.title.clone(),
+            artist: (!t.artists.is_empty()).then(|| t.artist_line()),
+            artist_id: t.artists.first().and_then(|a| a.id.clone()),
+            album: t.album.as_ref().map(|a| a.name.clone()),
+            album_id: t.album.as_ref().and_then(|a| a.id.clone()),
+            duration_ms: t.duration.map(|s| u64::from(s) * 1000),
+            thumbnail: t.thumbs.last().or_else(|| t.thumbs.first()).map(|th| th.url.clone()),
+            explicit: None,
+            video: Some(t.music_video),
+        });
+        let repeat = match self.queue.repeat {
+            super::queue::Repeat::Off => "off",
+            super::queue::Repeat::All => "all",
+            super::queue::Repeat::One => "one",
+        }
+        .to_owned();
+        self.connect.send(crate::connect::SessionMsg::State {
+            active: track.is_some(),
+            playing,
+            buffering: None,
+            ended: None,
+            track,
+            position_ms,
+            duration_ms,
+            volume: self.audio.volume(),
+            repeat,
+            shuffle: self.queue.shuffle,
+            rate: Some(1.0),
+        });
+    }
+
     pub(super) fn lastfm_sign_in(&mut self) {
         if self.lastfm_busy.swap(true, Ordering::Relaxed) {
             return;

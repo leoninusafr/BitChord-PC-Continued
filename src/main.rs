@@ -4,6 +4,7 @@ mod appicon;
 mod apple;
 mod artist_signature;
 mod autostart;
+mod connect;
 mod fullscreen;
 mod glass;
 mod proxy;

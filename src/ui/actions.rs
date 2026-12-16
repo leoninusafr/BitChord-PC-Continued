@@ -160,7 +160,175 @@ impl App {
                     }
                 }
             }
-            Action::ToggleDevices => self.devices_open = !self.devices_open,
+            Action::ToggleDevices => {
+                self.devices_open = !self.devices_open;
+                if self.devices_open {
+                    self.connect.scan();
+                }
+            }
+            Action::ConnectEvent(ev) => {
+                use crate::connect::ConnectEvent;
+                match ev {
+                    ConnectEvent::Load { tracks, index, position_ms, playing, repeat, shuffle } => {
+                        let list: Vec<Track> = tracks
+                            .into_iter()
+                            .map(|ct| Track {
+                                id: ct.id,
+                                title: ct.title,
+                                artists: ct
+                                    .artist
+                                    .map(|name| vec![crate::model::Link { id: ct.artist_id, name }])
+                                    .unwrap_or_default(),
+                                album: ct.album.map(|name| crate::model::Link { id: ct.album_id, name }),
+                                duration: ct.duration_ms.map(|ms| (ms / 1000) as u32),
+                                thumbs: ct
+                                    .thumbnail
+                                    .map(|url| vec![crate::model::Thumb { url, width: 544, height: 544 }])
+                                    .unwrap_or_default(),
+                                track_nr: None,
+                                plays: None,
+                                music_video: ct.video.unwrap_or(false),
+                            })
+                            .collect();
+                        if !list.is_empty() {
+                            if let Some(sh) = shuffle {
+                                self.queue.shuffle = sh;
+                            }
+                            if let Some(rep) = repeat {
+                                self.queue.repeat = match rep.as_str() {
+                                    "all" => super::queue::Repeat::All,
+                                    "one" => super::queue::Repeat::One,
+                                    _ => super::queue::Repeat::Off,
+                                };
+                            }
+                            let idx = index.min(list.len().saturating_sub(1));
+                            self.queue_source = None;
+                            self.play_list(list, idx);
+                            if position_ms > 500 {
+                                self.seek_to(Duration::from_millis(position_ms));
+                            }
+                            if !playing && self.playing() {
+                                self.toggle();
+                            }
+                            self.toast("Playing from phone");
+                        }
+                    }
+                    ConnectEvent::Control { action, position_ms, index, volume, repeat, shuffle } => {
+                        match action.as_str() {
+                            "play" => {
+                                if !self.playing() {
+                                    self.toggle();
+                                }
+                            }
+                            "pause" => {
+                                if self.playing() {
+                                    self.toggle();
+                                }
+                            }
+                            "next" => self.next(),
+                            "previous" => self.prev(),
+                            "seek" => {
+                                if let Some(ms) = position_ms {
+                                    self.seek_to(Duration::from_millis(ms));
+                                }
+                            }
+                            "jump" => {
+                                if let Some(idx) = index
+                                    && idx < self.queue.tracks.len()
+                                {
+                                    self.queue.index = Some(idx);
+                                    self.play_current();
+                                }
+                            }
+                            "volume" => {
+                                if let Some(v) = volume {
+                                    self.audio.set_volume(v.clamp(0.0, 1.0));
+                                }
+                            }
+                            "shuffle" => {
+                                if let Some(sh) = shuffle {
+                                    if self.queue.shuffle != sh {
+                                        self.toggle_shuffle();
+                                    }
+                                } else {
+                                    self.toggle_shuffle();
+                                }
+                            }
+                            "repeat" => {
+                                if let Some(rep) = repeat {
+                                    self.queue.repeat = match rep.as_str() {
+                                        "all" => super::queue::Repeat::All,
+                                        "one" => super::queue::Repeat::One,
+                                        _ => super::queue::Repeat::Off,
+                                    };
+                                }
+                            }
+                            "stop" => {
+                                if self.playing() {
+                                    self.toggle();
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    ConnectEvent::Release { stop } => {
+                        if stop && self.playing() {
+                            self.toggle();
+                        }
+                    }
+                    ConnectEvent::Favorite { id, liked } => {
+                        if let Some(t) = self.current().filter(|t| t.id == id).cloned() {
+                            self.set_liked(std::slice::from_ref(&t), liked);
+                            self.backend.request(Req::Like { video_id: t.id, like: liked });
+                        }
+                    }
+                    ConnectEvent::Toast(msg) => self.toast(msg),
+                }
+            }
+            Action::ConnectHandoffToPhone => {
+                let tracks: Vec<crate::connect::ConnectTrack> = self
+                    .queue
+                    .tracks
+                    .iter()
+                    .map(|t| crate::connect::ConnectTrack {
+                        id: t.id.clone(),
+                        title: t.title.clone(),
+                        artist: (!t.artists.is_empty()).then(|| t.artist_line()),
+                        artist_id: t.artists.first().and_then(|a| a.id.clone()),
+                        album: t.album.as_ref().map(|a| a.name.clone()),
+                        album_id: t.album.as_ref().and_then(|a| a.id.clone()),
+                        duration_ms: t.duration.map(|s| u64::from(s) * 1000),
+                        thumbnail: t.thumbs.last().or_else(|| t.thumbs.first()).map(|th| th.url.clone()),
+                        explicit: None,
+                        video: Some(t.music_video),
+                    })
+                    .collect();
+                if tracks.is_empty() {
+                    self.toast("Nothing playing to hand off");
+                    return;
+                }
+                let index = self.queue.index.unwrap_or(0);
+                let position_ms = self.audio.status.position_smooth().as_millis() as u64;
+                let playing = self.playing();
+                let repeat = match self.queue.repeat {
+                    super::queue::Repeat::Off => "off",
+                    super::queue::Repeat::All => "all",
+                    super::queue::Repeat::One => "one",
+                }
+                .to_owned();
+                if playing {
+                    self.toggle();
+                }
+                self.connect.send(crate::connect::SessionMsg::Load {
+                    tracks,
+                    index,
+                    position_ms,
+                    playing,
+                    repeat: Some(repeat),
+                    shuffle: Some(self.queue.shuffle),
+                });
+                self.toast("Handed off playback to phone");
+            }
             Action::Toast(msg) => self.toast(msg),
             Action::PlaySpotify(t) => {
                 let cache_key = format!("{} - {}", t.name.to_lowercase(), t.artists.join(", ").to_lowercase());

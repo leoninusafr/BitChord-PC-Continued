@@ -198,6 +198,10 @@ pub enum Action {
     StartTwoWayLikedSync(bool),
     /// Result of 2-way sync (`manual`, result)
     TwoWayLikedSyncFinished(bool, Result<crate::transfer::TwoWaySyncResult, String>),
+    /// Event received from BitChord Connect (Android phone)
+    ConnectEvent(crate::connect::ConnectEvent),
+    /// Hand off current PC playback/queue to the connected BitChord phone
+    ConnectHandoffToPhone,
 }
 
 enum Dialog {
@@ -567,6 +571,9 @@ pub struct App {
     pub devices_open: bool,
     pub remote_server: Option<crate::remote::RemoteServer>,
     pub remote_qr: Option<egui::TextureHandle>,
+    pub connect: Arc<crate::connect::ConnectManager>,
+    pub connect_manual_ip: String,
+    connect_last_push: Option<std::time::Instant>,
     pub pick_seq: u64,
     fullscreen: bool,
     /// The mini player: the window shrunk to a strip.
@@ -730,6 +737,15 @@ impl App {
         };
         let anti_ai_filter = get("anti_ai_filter").is_none_or(|v| v == "1");
         backend.set_anti_ai(anti_ai_filter);
+        let bg_actions: Arc<Mutex<Vec<Action>>> = Arc::new(Mutex::new(Vec::new()));
+        let connect_mgr = {
+            let bg = bg_actions.clone();
+            let b = backend.clone();
+            crate::connect::ConnectManager::start(backend.data_dir(), &backend, move |ev| {
+                bg.lock().unwrap().push(Action::ConnectEvent(ev));
+                b.wake();
+            })
+        };
         let mut app = Self {
             backend,
             audio,
@@ -932,6 +948,9 @@ impl App {
             devices_open: false,
             remote_server: Some(crate::remote::RemoteServer::new()),
             remote_qr: None,
+            connect: connect_mgr,
+            connect_manual_ip: String::new(),
+            connect_last_push: None,
             pick_seq: 0,
             fullscreen: false,
             mini: mini::Mini::load(get),
@@ -956,7 +975,7 @@ impl App {
             spotify_entries: Default::default(),
             spotify_loaded_playlist: Arc::new(Mutex::new(None)),
             spotify_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            bg_actions: Arc::new(Mutex::new(Vec::new())),
+            bg_actions,
             blocked_tracks: get("blocked_tracks").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
             playlist_mru: get("playlist_mru").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
             blocked_artists: get("blocked_artists").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
@@ -1833,6 +1852,7 @@ impl eframe::App for App {
         self.sync_listenbrainz();
         self.sync_spotify_auto(ctx);
         self.sync_server_queue(ctx, now);
+        self.sync_connect();
         self.tick_updates(ctx, now);
         if let Some(cur_id) = self.current_id().map(str::to_owned)
             && let Some(Target::Playlist(sid) | Target::Album(sid)) = &self.queue_source

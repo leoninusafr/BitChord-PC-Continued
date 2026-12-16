@@ -259,7 +259,14 @@ impl Updater {
                 Ok(rt) => rt,
                 Err(e) => return this.set(State::Failed(e.to_string())),
             };
-            match rt.block_on(this.run()) {
+            let res = match rt.block_on(this.run()) {
+                Ok(s) => Ok(s),
+                Err(_) => {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    rt.block_on(this.run())
+                }
+            };
+            match res {
                 Ok(s) => this.set(s),
                 Err(e) => {
                     log::warn!("update check failed: {e:#}");
