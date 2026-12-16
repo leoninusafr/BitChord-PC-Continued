@@ -1937,6 +1937,23 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let r_ink = |h: f32| theme::lerp_color(theme::with_alpha(theme::text(), 0.72), theme::text(), h);
     let r_size = 17.5_f32;
 
+    // Optional Karaoke (vocal reduction) quick toggle
+    if app.show_karaoke_button && !compact {
+        let karaoke_on = app.karaoke > 0.01;
+        let tip = if karaoke_on { "Karaoke: On" } else { "Karaoke: Off" };
+        let r = rbtn(ui, tool_x, "karaoke", tip);
+        let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered() || karaoke_on, 0.15);
+        widgets::icon_at(ui, r.rect.center(), icon::MUSIC, 16.0, if karaoke_on { accent } else { r_ink(h) });
+        if karaoke_on {
+            ui.painter().circle_filled(pos2(r.rect.center().x, r.rect.bottom() + 1.0), 1.8, accent);
+        }
+        if r.clicked() {
+            app.karaoke = if karaoke_on { 0.0 } else { 1.0 };
+            app.audio.set_karaoke(app.karaoke);
+        }
+        tool_x -= 30.0;
+    }
+
     // Devices / Connect Button
     if !compact {
         let r = rbtn(ui, tool_x, "devices", "Connect to a device");

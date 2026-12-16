@@ -2986,12 +2986,8 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
             }
         });
         divider(ui);
-        let mut karaoke_on = app.karaoke > 0.01;
-        setting_row(ui, "Karaoke", Some("Attenuate center vocals while keeping stereo instruments and bass."), |ui| {
-            if toggle(ui, &mut karaoke_on, "Karaoke").changed() {
-                app.karaoke = if karaoke_on { 1.0 } else { 0.0 };
-                app.audio.set_karaoke(app.karaoke);
-            }
+        setting_row(ui, "Show Karaoke button", Some("Show a Karaoke (vocal reduction) toggle button in the player bar."), |ui| {
+            toggle(ui, &mut app.show_karaoke_button, "Show Karaoke button");
         });
         divider(ui);
         let now_s = ui.input(|i| i.time);

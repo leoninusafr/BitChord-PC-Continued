@@ -576,6 +576,7 @@ pub struct App {
     connect_last_push: Option<std::time::Instant>,
     pub settings_search: String,
     pub devices_show_qr: bool,
+    pub show_karaoke_button: bool,
     pub karaoke: f32,
     pub sleep_until: Option<f64>,
     pub nerd_stats: bool,
@@ -958,6 +959,7 @@ impl App {
             connect_last_push: None,
             settings_search: String::new(),
             devices_show_qr: false,
+            show_karaoke_button: get("show_karaoke_button").is_some_and(|v| v == "1"),
             karaoke: 0.0,
             sleep_until: None,
             nerd_stats: false,
@@ -2321,6 +2323,7 @@ impl eframe::App for App {
         storage.set_string("spotify_sync_artists", b(self.spotify_sync_artists));
         storage.set_string("show_roman", b(self.show_roman));
         storage.set_string("show_trans", b(self.show_trans));
+        storage.set_string("show_karaoke_button", b(self.show_karaoke_button));
         storage.set_string("blocked_tracks", serde_json::to_string(&self.blocked_tracks).unwrap_or_default());
         storage.set_string("playlist_mru", serde_json::to_string(&self.playlist_mru).unwrap_or_default());
         storage.set_string("blocked_artists", serde_json::to_string(&self.blocked_artists).unwrap_or_default());
