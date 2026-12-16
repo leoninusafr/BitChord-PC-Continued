@@ -2546,32 +2546,38 @@ fn settings(app: &mut App, ui: &mut Ui) {
 }
 
 fn settings_body(app: &mut App, ui: &mut Ui) {
-    page_title(ui, "Settings");
+    ui.add_space(18.0);
+    let (title_rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::hover());
+    ui.painter().text(pos2(title_rect.left(), title_rect.center().y), Align2::LEFT_CENTER, "Settings", theme::bold(34.0), theme::text());
 
-    // Search bar at the top of Settings
-    egui::Frame::new()
-        .fill(theme::glass(0.06))
-        .stroke(egui::Stroke::new(1.0, theme::glass(0.12)))
-        .corner_radius(10.0)
-        .inner_margin(egui::Margin::symmetric(12, 8))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let (ir, _) = ui.allocate_exact_size(vec2(18.0, 20.0), Sense::hover());
-                widgets::icon_at(ui, ir.center(), icon::SEARCH, 14.0, theme::text_dim());
-                ui.add_space(4.0);
-                let avail = (ui.available_width() - if app.settings_search.is_empty() { 4.0 } else { 32.0 }).max(120.0);
-                ui.add_sized(
-                    [avail, 20.0],
-                    egui::TextEdit::singleline(&mut app.settings_search)
-                        .frame(egui::Frame::NONE)
-                        .hint_text("Search settings (e.g. connect, karaoke, nerd stats, sleep timer, spotify)..."),
-                );
-                if !app.settings_search.is_empty() && widgets::icon_button(ui, icon::X, 13.0, "Clear search", false).clicked() {
-                    app.settings_search.clear();
-                }
-            });
+    let search_w = 240.0f32.min((title_rect.width() - 180.0).max(140.0));
+    let search_rect = Rect::from_center_size(
+        pos2(title_rect.right() - search_w * 0.5, title_rect.center().y),
+        vec2(search_w, 34.0),
+    );
+    ui.painter().rect_filled(search_rect, 17.0, theme::glass(0.08));
+    ui.painter().rect_stroke(search_rect, 17.0, egui::Stroke::new(1.0, theme::glass(0.12)), egui::StrokeKind::Inside);
+    widgets::icon_at(ui, pos2(search_rect.left() + 16.0, search_rect.center().y), icon::SEARCH, 14.0, theme::text_dim());
+    let edit_r = Rect::from_min_max(
+        pos2(search_rect.left() + 32.0, search_rect.top() + 7.0),
+        pos2(search_rect.right() - if app.settings_search.is_empty() { 12.0 } else { 30.0 }, search_rect.bottom() - 5.0),
+    );
+    ui.scope_builder(egui::UiBuilder::new().max_rect(edit_r), |ui| {
+        ui.add_sized(
+            edit_r.size(),
+            egui::TextEdit::singleline(&mut app.settings_search)
+                .frame(egui::Frame::NONE)
+                .hint_text("Search settings..."),
+        );
+    });
+    if !app.settings_search.is_empty() {
+        let xr = Rect::from_center_size(pos2(search_rect.right() - 16.0, search_rect.center().y), vec2(22.0, 22.0));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(xr), |ui| {
+            if widgets::icon_button(ui, icon::X, 12.0, "Clear search", false).clicked() {
+                app.settings_search.clear();
+            }
         });
-    ui.add_space(10.0);
+    }
 
     let q = app.settings_search.trim().to_ascii_lowercase();
     let matches = |keys: &[&str]| q.is_empty() || keys.iter().any(|k| k.contains(&q));

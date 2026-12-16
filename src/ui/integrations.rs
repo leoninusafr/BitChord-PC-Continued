@@ -200,7 +200,13 @@ impl App {
         let playing = self.playing();
         let position_ms = self.audio.status.position_smooth().as_millis() as u64;
         let cur = self.current().cloned();
-        let duration_ms = cur.as_ref().and_then(|t| t.duration).map_or(0, |s| u64::from(s) * 1000);
+        let audio_dur_ms = self.audio.status.duration().map_or(0, |d| d.as_millis() as u64);
+        let duration_ms = cur
+            .as_ref()
+            .and_then(|t| t.duration)
+            .map(|s| u64::from(s) * 1000)
+            .filter(|&ms| ms > 0)
+            .unwrap_or(audio_dur_ms);
         let track = cur.map(|t| crate::connect::ConnectTrack {
             id: t.id.clone(),
             title: t.title.clone(),
@@ -208,7 +214,7 @@ impl App {
             artist_id: t.artists.first().and_then(|a| a.id.clone()),
             album: t.album.as_ref().map(|a| a.name.clone()),
             album_id: t.album.as_ref().and_then(|a| a.id.clone()),
-            duration_ms: t.duration.map(|s| u64::from(s) * 1000),
+            duration_ms: (duration_ms > 0).then_some(duration_ms),
             thumbnail: t.thumbs.last().or_else(|| t.thumbs.first()).map(|th| th.url.clone()),
             explicit: None,
             video: Some(t.music_video),
