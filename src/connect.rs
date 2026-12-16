@@ -796,6 +796,39 @@ async fn run_loop(
     let initial = tokio::task::spawn_blocking(|| browse_network(Duration::from_millis(1200))).await.unwrap_or_default();
     merge_found(&snapshot, &paired, initial);
 
+    // Silently auto-connect to a paired phone if it is reachable on the same Wi-Fi.
+    let candidates: Vec<(String, u16, Vec<u8>)> = {
+        let s = snapshot.lock().unwrap();
+        let mut out = Vec::new();
+        for d in &s.devices {
+            if let Some(p) = paired.get(&d.id)
+                && let Ok(k) = B64.decode(&p.key_b64)
+            {
+                out.push((d.host.clone(), d.port, k));
+            }
+        }
+        for p in paired.values() {
+            if !out.iter().any(|(h, port, _)| h == &p.last_host && *port == p.port)
+                && let Ok(k) = B64.decode(&p.key_b64)
+            {
+                out.push((p.last_host.clone(), p.port, k));
+            }
+        }
+        out
+    };
+    for (host, port, key) in candidates {
+        if let Ok((peer_hello, out_tx)) = dial_and_resume(&host, port, &own_id, &own_name, &key, &link_tx, &closed_tx).await {
+            active_out = Some(out_tx);
+            let mut s = snapshot.lock().unwrap();
+            s.active_device_id = Some(peer_hello.id.clone());
+            s.last_error = None;
+            for d in &mut s.devices {
+                d.connected = d.id == peer_hello.id;
+            }
+            break;
+        }
+    }
+
     loop {
         tokio::select! {
             Some(cmd) = cmd_rx.recv() => {

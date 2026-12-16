@@ -2660,7 +2660,7 @@ fn settings_connect(app: &mut App, ui: &mut Ui) {
             |ui| {
                 if snap.scanning {
                     ui.spinner();
-                } else if pill(ui, "Scan", Some(icon::ROTATE_CW), false).clicked() {
+                } else if pill(ui, "Scan", None, false).clicked() {
                     app.connect.scan();
                 }
                 if pill(ui, "Open Devices popup", None, false).clicked() {
