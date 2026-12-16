@@ -1634,9 +1634,41 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let text_l = cover.right() + 12.0;
     let heart_reserve = 36.0;
     let max_title_w = (left_rect.right() - text_l - heart_reserve).max(20.0);
+    let show_nerd = app.nerd_stats && track.is_some();
+    if show_nerd {
+        let stat_line = match &app.audio_info {
+            Some((_, info)) => {
+                let mut parts = vec![info.codec.to_uppercase()];
+                if let Some(bd) = info.bit_depth {
+                    parts.push(format!("{bd}-bit"));
+                }
+                if let Some(sr) = info.sample_rate {
+                    let khz = sr as f32 / 1000.0;
+                    if (khz.fract()).abs() < 0.05 {
+                        parts.push(format!("{:.0} kHz", khz));
+                    } else {
+                        parts.push(format!("{khz:.1} kHz"));
+                    }
+                } else if let Some(br) = info.bitrate_kbps {
+                    parts.push(format!("{br} kbps"));
+                }
+                parts.join(" · ")
+            }
+            None => "OPUS/AAC · Standard".to_owned(),
+        };
+        text_at(
+            ui,
+            pos2(text_l, cy - 25.0),
+            &stat_line,
+            egui::FontId::monospace(10.0),
+            theme::with_alpha(accent, 0.9),
+            max_title_w,
+        );
+    }
+    let y_shift = if show_nerd { 2.0 } else { 0.0 };
     let title = track.as_ref().map(|t| t.title.clone()).unwrap_or_else(|| "BitChord".to_owned());
     let title_font = theme::semibold(13.5);
-    let title_rect = Rect::from_min_size(pos2(text_l, cy - 14.0), vec2(max_title_w, 20.0));
+    let title_rect = Rect::from_min_size(pos2(text_l, cy - 14.0 + y_shift), vec2(max_title_w, 20.0));
     let (tr, tre) = widgets::marquee_title(
         ui,
         ui.scope_id().with("bar-title"),
@@ -1660,7 +1692,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
 
     // Favorite Heart Button (Spotify style: aligned with song title line)
     let heart_x = (text_l + title_w + 16.0).min(left_rect.right() - 14.0);
-    let heart_y = cy - 5.5;
+    let heart_y = cy - 5.5 + y_shift;
     let heart_r = Rect::from_center_size(pos2(heart_x, heart_y), Vec2::splat(24.0));
     let hresp = ui.interact(heart_r, ui.scope_id().with("bar-heart"), Sense::click());
     let hresp = named(hresp, if liked { "Remove from favorites" } else { "Add to favorites" })
@@ -1678,7 +1710,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     if let Some(t) = &track {
         for (i, a) in t.artists.iter().enumerate() {
             let s = if i + 1 < t.artists.len() { format!("{}, ", a.name) } else { a.name.clone() };
-            let r = text_at(ui, pos2(ax, cy + 4.0), &s, theme::regular(11.5), theme::text_dim(), (text_l + max_artist_w - ax).max(10.0));
+            let r = text_at(ui, pos2(ax, cy + 4.0 + y_shift), &s, theme::regular(11.5), theme::text_dim(), (text_l + max_artist_w - ax).max(10.0));
             if let Some(id) = &a.id {
                 let resp = ui.interact(r, ui.scope_id().with(("bar-artist", i)), Sense::click());
                 let resp = named(resp, &a.name).on_hover_cursor(egui::CursorIcon::PointingHand);

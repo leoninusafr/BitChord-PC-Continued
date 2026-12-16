@@ -962,7 +962,7 @@ impl App {
             show_karaoke_button: get("show_karaoke_button").is_some_and(|v| v == "1"),
             karaoke: 0.0,
             sleep_until: None,
-            nerd_stats: false,
+            nerd_stats: get("nerd_stats").is_some_and(|v| v == "1"),
             pick_seq: 0,
             fullscreen: false,
             mini: mini::Mini::load(get),
@@ -2324,6 +2324,7 @@ impl eframe::App for App {
         storage.set_string("show_roman", b(self.show_roman));
         storage.set_string("show_trans", b(self.show_trans));
         storage.set_string("show_karaoke_button", b(self.show_karaoke_button));
+        storage.set_string("nerd_stats", b(self.nerd_stats));
         storage.set_string("blocked_tracks", serde_json::to_string(&self.blocked_tracks).unwrap_or_default());
         storage.set_string("playlist_mru", serde_json::to_string(&self.playlist_mru).unwrap_or_default());
         storage.set_string("blocked_artists", serde_json::to_string(&self.blocked_artists).unwrap_or_default());
