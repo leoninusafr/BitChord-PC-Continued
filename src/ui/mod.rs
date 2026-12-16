@@ -2072,6 +2072,9 @@ impl eframe::App for App {
                 }
             }
             let d = theme::anim_bool(&ctx, "np-details-drawer", self.details_open && !self.np_open, 0.25);
+            if d <= 0.01 {
+                ctx.data_mut(|data| data.insert_temp(egui::Id::unique("np-details-reset-scroll"), true));
+            }
             if d > 0.01 {
                 let target_w = self.details_width.clamp(230.0, 480.0);
                 let dp = egui::Panel::right("np-details");

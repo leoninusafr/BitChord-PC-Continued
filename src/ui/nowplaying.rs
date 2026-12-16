@@ -890,17 +890,15 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
             app.actions.push(Action::Radio(track.clone()));
         }
         menu_divider(ui);
-        ui.horizontal(|ui| {
-            ui.add_space(12.0);
-            let pct = (app.karaoke * 100.0).round() as u32;
-            ui.label(egui::RichText::new(format!("Karaoke ({pct}%)")).font(theme::regular(13.0)).color(theme::text_dim()));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(10.0);
-                if widgets::unit_slider(ui, &mut app.karaoke, 110.0, "Karaoke").changed() {
-                    app.audio.set_karaoke(app.karaoke);
-                }
-            });
-        });
+        let karaoke_on = app.karaoke > 0.01;
+        if widgets::menu_action(
+            ui,
+            Some(if karaoke_on { icon::CHECK } else { icon::MUSIC }),
+            if karaoke_on { "Karaoke: On" } else { "Karaoke: Off" },
+        ) {
+            app.karaoke = if karaoke_on { 0.0 } else { 1.0 };
+            app.audio.set_karaoke(app.karaoke);
+        }
         // Quality toggle at the bottom: revert when hi-res is playing, upgrade when not.
         let hires_playing = app.audio_info.as_ref().is_some_and(|(_, i)| i.lossless() || i.atmos);
         if hires_playing || !app.hires_sources.is_empty() {

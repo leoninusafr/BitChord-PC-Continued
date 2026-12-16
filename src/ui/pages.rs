@@ -1651,22 +1651,46 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     let Some(a) = &app.artist else { return };
     let acts = &mut app.actions;
     let top = &a.top;
-    // Hero banner fading into the page.
+    // Hero banner fading into the page. Only stretch wide landscape banners; square/portrait
+    // profile pictures render as a crisp circular avatar on an ambient gradient card.
     let w = ui.available_width();
-    let hero_h = (w * 0.34).clamp(240.0, 380.0);
+    let hero_h = (w * 0.34).clamp(220.0, 360.0);
     let (hero, _) = ui.allocate_exact_size(vec2(w, hero_h), Sense::hover());
+    let mut square_avatar: Option<&str> = None;
     if let Some(t) = a.banner.iter().max_by_key(|t| t.width) {
-        let img_ratio = if t.height > 0 { t.width as f32 / t.height as f32 } else { 16.0 / 9.0 };
-        // Cover-fit: crop the image's top band to the hero's aspect.
-        let vis_h = (img_ratio / (w / hero_h)).min(1.0);
-        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, vis_h));
-        ui.painter().rect_filled(hero, 14.0, theme::glass(0.07));
-        widgets::paint_remote(ui, &t.url, hero, 14.0, uv, Color32::WHITE);
+        let img_ratio = if t.height > 0 { t.width as f32 / t.height as f32 } else { 1.0 };
+        if img_ratio >= 1.35 {
+            // Wide landscape banner: centered cover-fit without distorting aspect ratio.
+            let box_ratio = w / hero_h;
+            let uv = if img_ratio > box_ratio {
+                let vis_w = (box_ratio / img_ratio).clamp(0.1, 1.0);
+                let x0 = (1.0 - vis_w) * 0.5;
+                Rect::from_min_max(pos2(x0, 0.0), pos2(x0 + vis_w, 1.0))
+            } else {
+                let vis_h = (img_ratio / box_ratio).clamp(0.1, 1.0);
+                let y0 = ((1.0 - vis_h) * 0.35).clamp(0.0, 1.0 - vis_h);
+                Rect::from_min_max(pos2(0.0, y0), pos2(1.0, y0 + vis_h))
+            };
+            ui.painter().rect_filled(hero, 14.0, theme::glass(0.07));
+            widgets::paint_remote(ui, &t.url, hero, 14.0, uv, Color32::WHITE);
+        } else {
+            // Square or portrait artist photo: ambient gradient backdrop + unstretched circular avatar.
+            ui.painter().rect_filled(hero, 14.0, theme::with_alpha(accent, 0.22));
+            square_avatar = Some(t.url.as_str());
+        }
     } else {
         ui.painter().rect_filled(hero, 14.0, theme::with_alpha(accent, 0.25));
     }
     super::shell::vgradient(ui.painter(), Rect::from_min_max(pos2(hero.left(), hero.center().y - 40.0), hero.max), Color32::TRANSPARENT, theme::shade(0.85));
-    let base = hero.left_bottom() + vec2(28.0, -30.0);
+    let mut base = hero.left_bottom() + vec2(28.0, -30.0);
+    if let Some(url) = square_avatar {
+        let av_size = 112.0f32.min(hero_h - 48.0);
+        let av_rect = Rect::from_min_size(pos2(hero.left() + 28.0, hero.bottom() - 28.0 - av_size), Vec2::splat(av_size));
+        widgets::soft_shadow(ui, av_rect, av_size * 0.5, 16.0, 0.45);
+        widgets::paint_remote(ui, url, av_rect, av_size * 0.5, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        ui.painter().rect_stroke(av_rect, av_size * 0.5, egui::Stroke::new(1.5, theme::glass(0.22)), egui::StrokeKind::Inside);
+        base.x += av_size + 22.0;
+    }
     // Apple letters some artists a wordmark image instead of setting their name in type.
     // Until it downloads (or when there's none) the typed name stands in.
     let drawn = apple.as_ref().and_then(|x| x.logo.as_ref()).is_some_and(|logo| wordmark(ui, base, logo, w * 0.62));
@@ -2933,9 +2957,10 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
             }
         });
         divider(ui);
-        let k_pct = (app.karaoke * 100.0).round() as u32;
-        setting_row(ui, "Karaoke (vocal reduction)", Some(&format!("Attenuate center vocals while keeping stereo instruments and bass ({k_pct}%).")), |ui| {
-            if widgets::unit_slider(ui, &mut app.karaoke, 170.0, "Karaoke").changed() {
+        let mut karaoke_on = app.karaoke > 0.01;
+        setting_row(ui, "Karaoke", Some("Attenuate center vocals while keeping stereo instruments and bass."), |ui| {
+            if toggle(ui, &mut karaoke_on, "Karaoke").changed() {
+                app.karaoke = if karaoke_on { 1.0 } else { 0.0 };
                 app.audio.set_karaoke(app.karaoke);
             }
         });
@@ -2981,6 +3006,7 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
             let bpm_str = if bpm > 1.0 { format!("{bpm:.1} BPM") } else { "—".to_owned() };
             let lat = app.audio.status.latency().as_millis();
             let eq_on = if app.eq_on { "On" } else { "Off" };
+            let karaoke_str = if app.karaoke > 0.01 { "On" } else { "Off" };
             let norm_on = if app.normalize { "On (+9/-24 dB + -1 dBFS Limiter)" } else { "Off" };
             let mix_on = if app.automix { "Automix" } else if app.crossfade { "Crossfade" } else { "Gapless" };
             egui::Frame::new()
@@ -2989,7 +3015,7 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
                 .inner_margin(10.0)
                 .show(ui, |ui| {
                     ui.label(egui::RichText::new(format!(
-                        "Track: {track_line}\nStream: {hires_line}\nTempo: {bpm_str} · Transition: {mix_on}\nNormalization: {norm_on}\nEQ: {eq_on} · Karaoke: {k_pct}% · Output latency: {lat} ms"
+                        "Track: {track_line}\nStream: {hires_line}\nTempo: {bpm_str} · Transition: {mix_on}\nNormalization: {norm_on}\nEQ: {eq_on} · Karaoke: {karaoke_str} · Output latency: {lat} ms"
                     )).font(egui::FontId::monospace(11.5)).color(theme::text_dim()));
                 });
             ui.add_space(6.0);

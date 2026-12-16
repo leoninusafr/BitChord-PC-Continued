@@ -1591,39 +1591,6 @@ pub fn scroll_bar_rect_between(ui: &Ui, top_pad: f32, bar_pad: f32) -> Rect {
     Rect::from_min_max(pos2(r.left(), top), pos2(right, (r.bottom() - bar_pad).max(top + 40.0)))
 }
 
-/// Sleek 0.0..=1.0 slider with rounded glass track, accent fill, and animated white knob.
-pub fn unit_slider(ui: &mut Ui, v: &mut f32, width: f32, name: &str) -> egui::Response {
-    let (rect, mut resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click_and_drag());
-    let old = *v;
-    let track_w = (rect.width() - 16.0).max(20.0);
-    let track_x = Rect::from_center_size(rect.center(), vec2(track_w, 4.0));
-    if let Some(p) = resp.interact_pointer_pos()
-        && (resp.dragged() || resp.clicked())
-    {
-        *v = ((p.x - track_x.left()) / track_x.width()).clamp(0.0, 1.0);
-    }
-    if (*v - old).abs() > f32::EPSILON {
-        resp.mark_changed();
-    }
-    let value = v.clamp(0.0, 1.0);
-    resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), value as f64, name));
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered() || resp.dragged(), 0.15);
-    let track_h = egui::lerp(4.0..=7.0, h);
-    let track = Rect::from_center_size(rect.center(), vec2(track_w, track_h));
-    let accent = ui.ctx().data(|d| d.get_temp::<Color32>(egui::Id::unique("accent"))).unwrap_or(theme::RED);
-    let knob = pos2(egui::lerp(track.left()..=track.right(), value), track.center().y);
-
-    ui.painter().rect_filled(track, track_h / 2.0, theme::glass(0.15));
-    if knob.x > track.left() {
-        ui.painter().rect_filled(Rect::from_min_max(track.min, pos2(knob.x, track.max.y)), track_h / 2.0, accent);
-    }
-    let knob_r = 6.5 + 1.5 * h;
-    ui.painter().circle_filled(knob + vec2(0.0, 1.0), knob_r, theme::shade(0.28));
-    ui.painter().circle_filled(knob, knob_r, Color32::WHITE);
-    resp
-}
-
 #[cfg(test)]
 mod shelf_scroll_tests {
     use super::{shelf_page_starts, shelf_page_target};

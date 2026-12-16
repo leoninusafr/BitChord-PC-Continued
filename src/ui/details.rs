@@ -86,11 +86,22 @@ fn details_content(app: &mut App, ui: &mut Ui) {
     }
 
     let bar_pad = if app.fullscreen { 0.0 } else { app.bar_height() };
-    egui::ScrollArea::vertical()
+    let track_key = egui::Id::unique("np-details-last-track");
+    let reset_key = egui::Id::unique("np-details-reset-scroll");
+    let track_changed = ui.ctx().data(|d| d.get_temp::<String>(track_key).as_deref() != Some(t.id.as_str()));
+    let open_reset = ui.ctx().data(|d| d.get_temp::<bool>(reset_key).unwrap_or(false));
+    let mut area = egui::ScrollArea::vertical()
         .id_salt("np-details-scroll")
         .scroll_bar_rect(super::widgets::scroll_bar_rect_above_bar(ui, bar_pad))
-        .auto_shrink(false)
-        .show(ui, |ui| {
+        .auto_shrink(false);
+    if track_changed || open_reset {
+        area = area.vertical_scroll_offset(0.0);
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(track_key, t.id.clone());
+            d.insert_temp(reset_key, false);
+        });
+    }
+    area.show(ui, |ui| {
             let width = ui.available_width();
 
             // 1. Large Cover Art (10px rounded corners, deep soft shadow, crossfade on change)
