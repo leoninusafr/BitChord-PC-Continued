@@ -1115,7 +1115,8 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
         ui.painter().circle_filled(acc_r.center(), 16.0, theme::glass(0.12));
         icon_at(ui, acc_r.center(), icon::USER, 15.0, theme::text_dim());
     }
-    let sp_issue = app.spotify_two_way_sync && matches!(&sp_status, Err((true, _)) | Err((false, _))) && !matches!(&sp_status, Err((false, s)) if s == "Connecting…");
+    let sp_issue = (app.spotify_two_way_sync || app.spotify_sync_playlists || app.spotify_sync_artists)
+        && (app.transfer.cookie().is_none() || matches!(&sp_status, Err((true, _))));
     if sp_issue {
         let warn_dot = pos2(acc_r.right() - 3.0, acc_r.bottom() - 3.0);
         ui.painter().circle_filled(warn_dot, 5.5, theme::bg());
