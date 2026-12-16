@@ -516,8 +516,12 @@ impl App {
                 self.backend.request(Req::Download { track, for_video });
             }
             Action::AddToPlaylist(tracks) => {
-                if self.logged_in { self.dialog = Some(Dialog::PickPlaylist(tracks)); }
-                else { self.toast("Sign in to edit playlists"); }
+                if self.logged_in {
+                    self.pick_seq = self.pick_seq.wrapping_add(1);
+                    self.dialog = Some(Dialog::PickPlaylist(tracks));
+                } else {
+                    self.toast("Sign in to edit playlists");
+                }
             }
             Action::AddTrackToPlaylist(playlist_id, track) => {
                 if !self.logged_in {

@@ -62,7 +62,7 @@ impl App {
                             egui::pos2(avail_r.right() + 17.0, avail_r.bottom()),
                         );
                         egui::ScrollArea::vertical()
-                            .id_salt("pick-playlist-scroll")
+                            .id_salt(("pick-playlist-scroll", self.pick_seq))
                             .max_height(340.0)
                             .auto_shrink([false, true])
                             .scroll_bar_rect(sb_rect)

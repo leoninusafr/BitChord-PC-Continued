@@ -567,6 +567,7 @@ pub struct App {
     pub devices_open: bool,
     pub remote_server: Option<crate::remote::RemoteServer>,
     pub remote_qr: Option<egui::TextureHandle>,
+    pub pick_seq: u64,
     fullscreen: bool,
     /// The mini player: the window shrunk to a strip.
     mini: mini::Mini,
@@ -931,6 +932,7 @@ impl App {
             devices_open: false,
             remote_server: Some(crate::remote::RemoteServer::new()),
             remote_qr: None,
+            pick_seq: 0,
             fullscreen: false,
             mini: mini::Mini::load(get),
             lyrics: None,
