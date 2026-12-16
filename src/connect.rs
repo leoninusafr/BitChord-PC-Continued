@@ -495,7 +495,18 @@ fn parse_mdns_response(pkt: &[u8], src_ip: Ipv4Addr) -> Vec<FoundPhone> {
 
 fn local_ipv4s() -> Vec<Ipv4Addr> {
     let mut ips = Vec::new();
-    if let Ok(sock) = UdpSocket::bind("0.0.0.0:0")
+    if let Ok(ifaces) = if_addrs::get_if_addrs() {
+        for iface in ifaces {
+            if let if_addrs::IfAddr::V4(v4) = iface.addr {
+                let ip = v4.ip;
+                if !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified() {
+                    ips.push(ip);
+                }
+            }
+        }
+    }
+    if ips.is_empty()
+        && let Ok(sock) = UdpSocket::bind("0.0.0.0:0")
         && sock.connect("8.8.8.8:80").is_ok()
         && let Ok(std::net::SocketAddr::V4(addr)) = sock.local_addr()
         && !addr.ip().is_loopback()
@@ -506,12 +517,13 @@ fn local_ipv4s() -> Vec<Ipv4Addr> {
     ips
 }
 
-fn candidate_gateways() -> Vec<String> {
+fn candidate_gateways() -> Vec<Ipv4Addr> {
+    let own: HashSet<Ipv4Addr> = local_ipv4s().into_iter().collect();
     let mut out = HashSet::new();
-    for ip in local_ipv4s() {
+    for ip in &own {
         let o = ip.octets();
-        let gw = format!("{}.{}.{}.1", o[0], o[1], o[2]);
-        if gw != ip.to_string() {
+        let gw = Ipv4Addr::new(o[0], o[1], o[2], 1);
+        if !own.contains(&gw) {
             out.insert(gw);
         }
     }
@@ -523,36 +535,59 @@ pub fn browse_network(wait: Duration) -> Vec<FoundPhone> {
     let query = encode_mdns_query(CONNECT_SERVICE);
     let mdns_dest = SocketAddrV4::new(Ipv4Addr::new(224, 0, 0, 251), 5353);
 
-    if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
-        let _ = sock.set_read_timeout(Some(Duration::from_millis(250)));
+    let mut sockets = Vec::new();
+    for ip in local_ipv4s() {
+        if let Ok(sock) = UdpSocket::bind(SocketAddrV4::new(ip, 0)) {
+            let _ = sock.set_nonblocking(true);
+            let _ = sock.set_multicast_ttl_v4(255);
+            let _ = sock.send_to(&query, mdns_dest);
+            sockets.push(sock);
+        }
+    }
+    if sockets.is_empty()
+        && let Ok(sock) = UdpSocket::bind("0.0.0.0:0")
+    {
+        let _ = sock.set_nonblocking(true);
         let _ = sock.set_multicast_ttl_v4(255);
         let _ = sock.send_to(&query, mdns_dest);
-        let start = Instant::now();
-        let mut second_sent = false;
-        let mut buf = [0u8; 4096];
-        while start.elapsed() < wait {
-            if !second_sent && start.elapsed() >= Duration::from_millis(300) {
+        sockets.push(sock);
+    }
+
+    let start = Instant::now();
+    let mut second_sent = false;
+    let mut buf = [0u8; 4096];
+    while start.elapsed() < wait {
+        if !second_sent && start.elapsed() >= Duration::from_millis(300) {
+            for sock in &sockets {
                 let _ = sock.send_to(&query, mdns_dest);
-                second_sent = true;
             }
-            if let Ok((n, std::net::SocketAddr::V4(src))) = sock.recv_from(&mut buf) {
+            second_sent = true;
+        }
+        for sock in &sockets {
+            while let Ok((n, std::net::SocketAddr::V4(src))) = sock.recv_from(&mut buf) {
                 for entry in parse_mdns_response(&buf[..n], *src.ip()) {
                     let key = entry.id.clone().unwrap_or_else(|| format!("{}:{}", entry.host, entry.port));
                     found.entry(key).or_insert(entry);
                 }
             }
         }
+        std::thread::sleep(Duration::from_millis(40));
     }
 
+    // Only include a gateway (phone hotspot/tether) if port 47231 actually accepts TCP.
     for gw in candidate_gateways() {
-        let key = format!("{gw}:{CONNECT_DEFAULT_PORT}");
-        found.entry(key).or_insert(FoundPhone {
-            id: None,
-            name: Some(format!("Phone ({gw})")),
-            host: gw,
-            port: CONNECT_DEFAULT_PORT,
-            via: "gateway",
-        });
+        let addr = std::net::SocketAddr::V4(SocketAddrV4::new(gw, CONNECT_DEFAULT_PORT));
+        if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(220)).is_ok() {
+            let gw_str = gw.to_string();
+            let key = format!("{gw_str}:{CONNECT_DEFAULT_PORT}");
+            found.entry(key).or_insert(FoundPhone {
+                id: None,
+                name: Some(format!("Phone ({gw_str})")),
+                host: gw_str,
+                port: CONNECT_DEFAULT_PORT,
+                via: "gateway",
+            });
+        }
     }
 
     found.into_values().collect()

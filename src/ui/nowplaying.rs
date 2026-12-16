@@ -896,7 +896,7 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
             ui.label(egui::RichText::new(format!("Karaoke ({pct}%)")).font(theme::regular(13.0)).color(theme::text_dim()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(10.0);
-                if ui.add(egui::Slider::new(&mut app.karaoke, 0.0..=1.0).show_value(false)).changed() {
+                if widgets::unit_slider(ui, &mut app.karaoke, 110.0, "Karaoke").changed() {
                     app.audio.set_karaoke(app.karaoke);
                 }
             });

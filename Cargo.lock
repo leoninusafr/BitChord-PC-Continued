@@ -557,7 +557,7 @@ checksum = "b71798fca2c1fe1086445a7258a4bc81e6e49dcd24c8d0dd9a1e57395b603f51"
 
 [[package]]
 name = "bitchord"
-version = "2.4.2"
+version = "2.4.4"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -574,6 +574,7 @@ dependencies = [
  "futures-util",
  "hkdf",
  "hmac",
+ "if-addrs",
  "image",
  "keyring",
  "libc",
@@ -2943,6 +2944,16 @@ checksum = "cb68373c0d6620ef8105e855e7745e18b0d00d3bdb07fb532e434244cdb9a714"
 dependencies = [
  "icu_normalizer",
  "icu_properties",
+]
+
+[[package]]
+name = "if-addrs"
+version = "0.13.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69b2eeee38fef3aa9b4cc5f1beea8a2444fc00e7377cafae396de3f5c2065e24"
+dependencies = [
+ "libc",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

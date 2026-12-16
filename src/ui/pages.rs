@@ -2494,21 +2494,202 @@ fn settings(app: &mut App, ui: &mut Ui) {
 
 fn settings_body(app: &mut App, ui: &mut Ui) {
     page_title(ui, "Settings");
-    settings_updates(app, ui);
-    settings_account(app, ui);
-    settings_playback(app, ui);
-    settings_equalizer(app, ui);
-    settings_downloads(app, ui);
-    settings_lyrics(app, ui);
-    settings_artists(app, ui);
-    settings_appearance(app, ui);
-    settings_window(app, ui);
-    settings_connections(app, ui);
-    section_label(ui, "Network", None);
-    settings_card(ui, |ui| network(app, ui));
-    super::transfer::settings_section(app, ui);
-    settings_shortcuts(ui);
-    settings_debug(app, ui);
+
+    // Search bar at the top of Settings
+    egui::Frame::new()
+        .fill(theme::glass(0.06))
+        .stroke(egui::Stroke::new(1.0, theme::glass(0.12)))
+        .corner_radius(10.0)
+        .inner_margin(egui::Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (ir, _) = ui.allocate_exact_size(vec2(18.0, 20.0), Sense::hover());
+                widgets::icon_at(ui, ir.center(), icon::SEARCH, 14.0, theme::text_dim());
+                ui.add_space(4.0);
+                let avail = (ui.available_width() - if app.settings_search.is_empty() { 4.0 } else { 32.0 }).max(120.0);
+                ui.add_sized(
+                    [avail, 20.0],
+                    egui::TextEdit::singleline(&mut app.settings_search)
+                        .frame(egui::Frame::NONE)
+                        .hint_text("Search settings (e.g. connect, karaoke, nerd stats, sleep timer, spotify)..."),
+                );
+                if !app.settings_search.is_empty() && widgets::icon_button(ui, icon::X, 13.0, "Clear search", false).clicked() {
+                    app.settings_search.clear();
+                }
+            });
+        });
+    ui.add_space(10.0);
+
+    let q = app.settings_search.trim().to_ascii_lowercase();
+    let matches = |keys: &[&str]| q.is_empty() || keys.iter().any(|k| k.contains(&q));
+    let mut shown = 0usize;
+
+    if matches(&["update", "version", "changelog", "release", "check"]) {
+        shown += 1;
+        settings_updates(app, ui);
+    }
+    if matches(&["account", "youtube", "cookie", "sign in", "login", "profile"]) {
+        shown += 1;
+        settings_account(app, ui);
+    }
+    if matches(&["connect", "device", "phone", "android", "pair", "hand off", "remote", "qr"]) {
+        shown += 1;
+        settings_connect(app, ui);
+    }
+    if matches(&["playback", "audio", "crossfade", "automix", "normalize", "volume", "karaoke", "vocal", "sleep", "timer", "nerd", "stats", "pipeline", "codec", "bitrate", "buffer", "cache", "gapless"]) {
+        shown += 1;
+        settings_playback(app, ui);
+    }
+    if matches(&["equalizer", "eq", "bass", "treble", "preset", "band", "hz"]) {
+        shown += 1;
+        settings_equalizer(app, ui);
+    }
+    if matches(&["download", "offline", "folder", "storage", "mp3", "m4a"]) {
+        shown += 1;
+        settings_downloads(app, ui);
+    }
+    if matches(&["lyrics", "karaoke", "romanization", "translation", "offset", "sync", "font"]) {
+        shown += 1;
+        settings_lyrics(app, ui);
+    }
+    if matches(&["artist", "block", "ai", "filter"]) {
+        shown += 1;
+        settings_artists(app, ui);
+    }
+    if matches(&["appearance", "theme", "accent", "color", "backdrop", "shader", "blur", "icon", "gold", "chrome"]) {
+        shown += 1;
+        settings_appearance(app, ui);
+    }
+    if matches(&["window", "tray", "minimize", "close", "startup", "mini"]) {
+        shown += 1;
+        settings_window(app, ui);
+    }
+    if matches(&["connection", "discord", "rich presence", "last.fm", "lastfm", "listenbrainz", "scrobble"]) {
+        shown += 1;
+        settings_connections(app, ui);
+    }
+    if matches(&["network", "proxy", "ipv6"]) {
+        shown += 1;
+        section_label(ui, "Network", None);
+        settings_card(ui, |ui| network(app, ui));
+    }
+    if matches(&["spotify", "sync", "transfer", "playlist", "liked", "two-way", "import"]) {
+        shown += 1;
+        super::transfer::settings_section(app, ui);
+    }
+    if matches(&["shortcut", "hotkey", "keybind", "keyboard", "space", "fullscreen"]) {
+        shown += 1;
+        settings_shortcuts(ui);
+    }
+    if matches(&["debug", "log", "diag", "crash", "reset"]) {
+        shown += 1;
+        settings_debug(app, ui);
+    }
+
+    if shown == 0 {
+        ui.add_space(16.0);
+        ui.label(
+            RichText::new(format!("No settings matched \"{}\".", app.settings_search.trim()))
+                .font(theme::regular(13.5))
+                .color(theme::text_dim()),
+        );
+    }
+}
+
+fn settings_connect(app: &mut App, ui: &mut Ui) {
+    let snap = app.connect.snapshot.lock().unwrap().clone();
+    section_label(ui, "BitChord Devices / Connect", Some("Pair your phone over Wi-Fi to control playback or hand off tracks."));
+    settings_card(ui, |ui| {
+        setting_row(
+            ui,
+            "Nearby phones",
+            Some("Open BitChord on your phone on the same Wi-Fi, then click Scan or Pair a phone."),
+            |ui| {
+                if snap.scanning {
+                    ui.spinner();
+                } else if pill(ui, "Scan", Some(icon::ROTATE_CW), false).clicked() {
+                    app.connect.scan();
+                }
+                if pill(ui, "Open Devices popup", None, false).clicked() {
+                    app.devices_open = true;
+                    app.connect.scan();
+                }
+            },
+        );
+
+        if let Some(p) = &snap.pairing {
+            ui.add_space(6.0);
+            egui::Frame::new()
+                .fill(theme::glass(0.08))
+                .corner_radius(10.0)
+                .inner_margin(10.0)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(format!("Pairing with {}:", p.name)).font(theme::semibold(13.0)).color(theme::text()));
+                        if let Some(code) = &p.code {
+                            let spaced = format!("{} {}", &code[..3.min(code.len())], &code[3.min(code.len())..]);
+                            ui.label(RichText::new(spaced).font(theme::bold(20.0)).color(app.accent_color()));
+                        }
+                        if let Some(err) = &p.error {
+                            ui.label(RichText::new(err).font(theme::regular(12.0)).color(Color32::from_rgb(248, 113, 113)));
+                        } else {
+                            ui.label(RichText::new(&p.status).font(theme::regular(12.0)).color(theme::text_dim()));
+                        }
+                    });
+                });
+        }
+
+        for dev in &snap.devices {
+            let sub = if dev.connected {
+                if let Some(st) = &dev.state && let Some(tr) = &st.track {
+                    format!("Connected · {}", tr.title)
+                } else {
+                    "Connected · Ready".to_owned()
+                }
+            } else if dev.paired {
+                format!("Paired · {}:{}", dev.host, dev.port)
+            } else {
+                format!("Nearby ({}) · {}:{}", dev.via, dev.host, dev.port)
+            };
+            setting_row(ui, &dev.name, Some(&sub), |ui| {
+                if dev.connected {
+                    if pill(ui, "Hand off", Some(icon::PLAY), true).clicked() {
+                        app.actions.push(Action::ConnectHandoffToPhone);
+                    }
+                    if pill(ui, "Disconnect", None, false).clicked() {
+                        app.connect.disconnect();
+                    }
+                } else if dev.paired {
+                    if pill(ui, "Connect", None, true).clicked() {
+                        app.connect.connect(dev.id.clone());
+                    }
+                    if pill(ui, "Forget", None, false).clicked() {
+                        app.connect.forget(dev.id.clone());
+                    }
+                } else if pill(ui, "Pair a phone", None, true).clicked() {
+                    app.connect.pair(dev.host.clone(), dev.port, dev.name.clone());
+                }
+            });
+        }
+
+        setting_row(ui, "Pair by IP address", Some("Optional fallback if your router blocks mDNS discovery."), |ui| {
+            let edit = ui.add(
+                egui::TextEdit::singleline(&mut app.connect_manual_ip)
+                    .hint_text("192.168.1.50")
+                    .desired_width(160.0),
+            );
+            let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let ip = app.connect_manual_ip.trim().to_owned();
+            if (pill(ui, "Pair IP", None, false).clicked() || enter) && !ip.is_empty() {
+                let (host, port) = if let Some((h, p)) = ip.rsplit_once(':') {
+                    (h.to_owned(), p.parse().unwrap_or(crate::connect::CONNECT_DEFAULT_PORT))
+                } else {
+                    (ip.clone(), crate::connect::CONNECT_DEFAULT_PORT)
+                };
+                app.connect.pair(host, port, ip);
+            }
+        });
+    });
 }
 
 fn settings_updates(app: &mut App, ui: &mut Ui) {
@@ -2754,7 +2935,7 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
         divider(ui);
         let k_pct = (app.karaoke * 100.0).round() as u32;
         setting_row(ui, "Karaoke (vocal reduction)", Some(&format!("Attenuate center vocals while keeping stereo instruments and bass ({k_pct}%).")), |ui| {
-            if ui.add(egui::Slider::new(&mut app.karaoke, 0.0..=1.0).show_value(false)).changed() {
+            if widgets::unit_slider(ui, &mut app.karaoke, 170.0, "Karaoke").changed() {
                 app.audio.set_karaoke(app.karaoke);
             }
         });

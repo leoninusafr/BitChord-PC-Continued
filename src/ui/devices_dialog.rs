@@ -198,22 +198,32 @@ pub fn devices_dialog(app: &mut App, ctx: &egui::Context) {
                             }
                         });
 
-                        ui.add_space(16.0);
+                        ui.add_space(12.0);
 
-                        // 3. Browser QR Remote Control section
-                        ui.label(egui::RichText::new("Browser Remote Control (QR)").font(theme::bold(13.0)).color(theme::text_dim()));
-                        ui.add_space(6.0);
+                        // 3. Browser QR Remote Control (collapsed by default to keep the dialog clean)
+                        ui.horizontal(|ui| {
+                            let label = if app.devices_show_qr {
+                                "Hide Browser QR Remote"
+                            } else {
+                                "Show Browser QR Remote"
+                            };
+                            if super::widgets::pill(ui, label, None, false).clicked() {
+                                app.devices_show_qr = !app.devices_show_qr;
+                            }
+                        });
 
-                        let (remote_rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 220.0), Sense::hover());
-                        ui.painter().rect_filled(remote_rect, 12.0, theme::panel(0.4));
-                        ui.painter().rect_stroke(remote_rect, 12.0, egui::Stroke::new(1.0, theme::glass(0.1)), egui::StrokeKind::Inside);
-
-                        let r_inner = remote_rect.shrink(14.0);
-                        ui.scope_builder(egui::UiBuilder::new().max_rect(r_inner), |ui| {
-                            ui.label(egui::RichText::new("Or scan with your phone camera for the web remote:")
-                                .font(theme::regular(12.0))
-                                .color(theme::text_dim()));
+                        if app.devices_show_qr {
                             ui.add_space(8.0);
+                            let (remote_rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 200.0), Sense::hover());
+                            ui.painter().rect_filled(remote_rect, 12.0, theme::panel(0.4));
+                            ui.painter().rect_stroke(remote_rect, 12.0, egui::Stroke::new(1.0, theme::glass(0.1)), egui::StrokeKind::Inside);
+
+                            let r_inner = remote_rect.shrink(14.0);
+                            ui.scope_builder(egui::UiBuilder::new().max_rect(r_inner), |ui| {
+                                ui.label(egui::RichText::new("Scan with your phone camera for the web remote:")
+                                    .font(theme::regular(12.0))
+                                    .color(theme::text_dim()));
+                                ui.add_space(8.0);
 
                             let url = if let Some(srv) = &app.remote_server {
                                 srv.local_url()
@@ -263,6 +273,7 @@ pub fn devices_dialog(app: &mut App, ctx: &egui::Context) {
                                 });
                             });
                         });
+                        }
                     });
                 });
             });
