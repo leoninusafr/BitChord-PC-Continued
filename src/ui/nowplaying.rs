@@ -889,6 +889,18 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
         if widgets::menu_action(ui, Some(icon::RADIO), "Start radio") {
             app.actions.push(Action::Radio(track.clone()));
         }
+        menu_divider(ui);
+        ui.horizontal(|ui| {
+            ui.add_space(12.0);
+            let pct = (app.karaoke * 100.0).round() as u32;
+            ui.label(egui::RichText::new(format!("Karaoke ({pct}%)")).font(theme::regular(13.0)).color(theme::text_dim()));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(10.0);
+                if ui.add(egui::Slider::new(&mut app.karaoke, 0.0..=1.0).show_value(false)).changed() {
+                    app.audio.set_karaoke(app.karaoke);
+                }
+            });
+        });
         // Quality toggle at the bottom: revert when hi-res is playing, upgrade when not.
         let hires_playing = app.audio_info.as_ref().is_some_and(|(_, i)| i.lossless() || i.atmos);
         if hires_playing || !app.hires_sources.is_empty() {

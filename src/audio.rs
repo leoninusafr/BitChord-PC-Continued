@@ -98,9 +98,14 @@ pub struct AudioStatus {
     outgoing_sampled_at: AtomicU64,
     outgoing_playing: AtomicBool,
     pp_paused: AtomicBool,
+    /// Vocal suppression level 0..=1 (f32 bits).
+    karaoke: Arc<AtomicU32>,
 }
 
 impl AudioStatus {
+    pub fn bpm(&self) -> f32 {
+        f32::from_bits(self.bpm.load(Ordering::Relaxed))
+    }
     pub fn position(&self) -> Duration {
         Duration::from_millis(self.position_ms.load(Ordering::Relaxed))
     }
@@ -610,6 +615,10 @@ impl AudioHandle {
         self.status.automix.store(on, Ordering::Relaxed);
     }
 
+    pub fn set_karaoke(&self, level: f32) {
+        self.status.karaoke.store(level.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    }
+
     pub fn set_volume(&self, v: f32) {
         self.status.volume.store(v.to_bits(), Ordering::Relaxed);
         self.send(AudioCmd::Volume(v));
@@ -816,7 +825,19 @@ impl Output {
         let rate = rodio::Source::sample_rate(&source).get();
         let eq = eq::Eq::new(status.eq.clone(), rate, channels);
         let limiter = limiter::Limiter::new(status.limit.clone(), rate, channels);
-        sink.mixer().add(Bridge { inner: Some(source), slot: self.slot.clone(), channels, n: 0, eq, limiter });
+        let lp_alpha = (2.0 * std::f32::consts::PI * 180.0 / (rate.max(1) as f32 + 2.0 * std::f32::consts::PI * 180.0)).clamp(0.001, 0.5);
+        sink.mixer().add(Bridge {
+            inner: Some(source),
+            slot: self.slot.clone(),
+            channels,
+            n: 0,
+            eq,
+            limiter,
+            karaoke: status.karaoke.clone(),
+            lp_alpha,
+            karaoke_lp: 0.0,
+            karaoke_pending_r: None,
+        });
         // The position counts samples handed to the device; it plays them a buffer later
         // (rodio asks for ~50 ms), plus the shared-mode device period (~10 ms) and limiter lookahead.
         let rate = sink.config().sample_rate().get().max(1);
@@ -886,6 +907,10 @@ struct Bridge {
     n: u64,
     eq: eq::Eq,
     limiter: limiter::Limiter,
+    karaoke: Arc<AtomicU32>,
+    lp_alpha: f32,
+    karaoke_lp: f32,
+    karaoke_pending_r: Option<f32>,
 }
 
 impl Iterator for Bridge {
@@ -893,7 +918,32 @@ impl Iterator for Bridge {
     fn next(&mut self) -> Option<Self::Item> {
         let channel = (self.n % self.channels.max(1) as u64) as usize;
         self.n += 1;
-        let s = self.inner.as_mut().and_then(Iterator::next).unwrap_or(0.0);
+        let s = if self.channels == 2 {
+            if channel == 0 {
+                let l = self.inner.as_mut().and_then(Iterator::next).unwrap_or(0.0);
+                let amount = f32::from_bits(self.karaoke.load(Ordering::Relaxed)).clamp(0.0, 1.0);
+                if amount > 0.005 {
+                    let r = self.inner.as_mut().and_then(Iterator::next).unwrap_or(0.0);
+                    let mid = 0.5 * (l + r);
+                    self.karaoke_lp += self.lp_alpha * (mid - self.karaoke_lp);
+                    let mid_hi = mid - self.karaoke_lp;
+                    let keep = 1.0 - amount;
+                    let out_l = (l - mid) + self.karaoke_lp + mid_hi * keep;
+                    let out_r = (r - mid) + self.karaoke_lp + mid_hi * keep;
+                    self.karaoke_pending_r = Some(out_r);
+                    out_l
+                } else {
+                    self.karaoke_pending_r = None;
+                    l
+                }
+            } else if let Some(r) = self.karaoke_pending_r.take() {
+                r
+            } else {
+                self.inner.as_mut().and_then(Iterator::next).unwrap_or(0.0)
+            }
+        } else {
+            self.inner.as_mut().and_then(Iterator::next).unwrap_or(0.0)
+        };
         Some(self.limiter.process(self.eq.process(s, channel), channel))
     }
 }
@@ -916,9 +966,11 @@ impl rodio::Source for Bridge {
 impl Drop for Bridge {
     fn drop(&mut self) {
         if let Some(mut source) = self.inner.take() {
-            while !self.n.is_multiple_of(self.channels.max(1) as u64) {
-                source.next();
-                self.n += 1;
+            if self.karaoke_pending_r.is_none() {
+                while !self.n.is_multiple_of(self.channels.max(1) as u64) {
+                    source.next();
+                    self.n += 1;
+                }
             }
             *self.slot.lock().unwrap() = Some(source);
         }

@@ -2752,6 +2752,68 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
             }
         });
         divider(ui);
+        let k_pct = (app.karaoke * 100.0).round() as u32;
+        setting_row(ui, "Karaoke (vocal reduction)", Some(&format!("Attenuate center vocals while keeping stereo instruments and bass ({k_pct}%).")), |ui| {
+            if ui.add(egui::Slider::new(&mut app.karaoke, 0.0..=1.0).show_value(false)).changed() {
+                app.audio.set_karaoke(app.karaoke);
+            }
+        });
+        divider(ui);
+        let now_s = ui.input(|i| i.time);
+        let sleep_desc = match app.sleep_until {
+            Some(until) if until > now_s => {
+                let mins = ((until - now_s) / 60.0).ceil() as u32;
+                format!("Pauses playback in ~{mins} min.")
+            }
+            _ => "Automatically pause playback after a chosen duration (off by default).".to_owned(),
+        };
+        setting_row(ui, "Sleep timer", Some(&sleep_desc), |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if pill(ui, "Off", None, app.sleep_until.is_none()).clicked() {
+                    app.sleep_until = None;
+                }
+                for mins in [15u32, 30, 45, 60] {
+                    if pill(ui, &format!("{mins}m"), None, false).clicked() {
+                        app.sleep_until = Some(now_s + f64::from(mins) * 60.0);
+                        app.toast(format!("Sleep timer set for {mins} min"));
+                    }
+                }
+            });
+        });
+        divider(ui);
+        setting_row(ui, "Audio pipeline & Nerd stats", Some("Show live stream codec, sample rate, BPM, normalization, limiter and latency."), |ui| {
+            toggle(ui, &mut app.nerd_stats, "Audio pipeline & Nerd stats");
+        });
+        if app.nerd_stats {
+            let track_line = app.current().map_or_else(|| "Nothing playing".to_owned(), |t| format!("{} — {} ({})", t.title, t.artist_line(), t.id));
+            let hires_line = match &app.audio_info {
+                Some((_, info)) => {
+                    let sr = info.sample_rate.map_or_else(|| "—".into(), |r| format!("{r} Hz"));
+                    let bd = info.bit_depth.map_or_else(|| "—".into(), |b| format!("{b}-bit"));
+                    let br = info.bitrate_kbps.map_or_else(|| "—".into(), |k| format!("{k} kbps"));
+                    format!("{} ({}) · {sr} · {bd} · {br} · via {}", info.codec, info.quality, info.source)
+                }
+                None => "Standard YouTube stream (AAC/Opus)".to_owned(),
+            };
+            let bpm = app.audio.status.bpm();
+            let bpm_str = if bpm > 1.0 { format!("{bpm:.1} BPM") } else { "—".to_owned() };
+            let lat = app.audio.status.latency().as_millis();
+            let eq_on = if app.eq_on { "On" } else { "Off" };
+            let norm_on = if app.normalize { "On (+9/-24 dB + -1 dBFS Limiter)" } else { "Off" };
+            let mix_on = if app.automix { "Automix" } else if app.crossfade { "Crossfade" } else { "Gapless" };
+            egui::Frame::new()
+                .fill(theme::glass(0.05))
+                .corner_radius(8.0)
+                .inner_margin(10.0)
+                .show(ui, |ui| {
+                    ui.label(egui::RichText::new(format!(
+                        "Track: {track_line}\nStream: {hires_line}\nTempo: {bpm_str} · Transition: {mix_on}\nNormalization: {norm_on}\nEQ: {eq_on} · Karaoke: {k_pct}% · Output latency: {lat} ms"
+                    )).font(egui::FontId::monospace(11.5)).color(theme::text_dim()));
+                });
+            ui.add_space(6.0);
+        }
+        divider(ui);
         setting_row(ui, "Play songs, not music videos", Some("An official music video plays as its song, the album recording, when YouTube Music has one: no intros, skits or video-only edits. Lists still show what they hold."), |ui| {
             toggle(ui, &mut app.play_songs, "Play songs, not music videos");
         });

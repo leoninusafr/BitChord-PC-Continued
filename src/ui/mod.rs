@@ -574,6 +574,9 @@ pub struct App {
     pub connect: Arc<crate::connect::ConnectManager>,
     pub connect_manual_ip: String,
     connect_last_push: Option<std::time::Instant>,
+    pub karaoke: f32,
+    pub sleep_until: Option<f64>,
+    pub nerd_stats: bool,
     pub pick_seq: u64,
     fullscreen: bool,
     /// The mini player: the window shrunk to a strip.
@@ -951,6 +954,9 @@ impl App {
             connect: connect_mgr,
             connect_manual_ip: String::new(),
             connect_last_push: None,
+            karaoke: 0.0,
+            sleep_until: None,
+            nerd_stats: false,
             pick_seq: 0,
             fullscreen: false,
             mini: mini::Mini::load(get),
@@ -1853,6 +1859,18 @@ impl eframe::App for App {
         self.sync_spotify_auto(ctx);
         self.sync_server_queue(ctx, now);
         self.sync_connect();
+        if let Some(until) = self.sleep_until {
+            let rem = until - now;
+            if rem <= 0.0 {
+                self.sleep_until = None;
+                if self.playing() {
+                    self.toggle();
+                }
+                self.toast("Sleep timer finished — playback paused");
+            } else {
+                ctx.request_repaint_after(Duration::from_secs_f64(rem.min(5.0)));
+            }
+        }
         self.tick_updates(ctx, now);
         if let Some(cur_id) = self.current_id().map(str::to_owned)
             && let Some(Target::Playlist(sid) | Target::Album(sid)) = &self.queue_source
