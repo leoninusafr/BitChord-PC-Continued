@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::backend;
 
-use super::{App, dev_var, updatable};
+use super::{App, dev_var, notes, updatable};
 
 impl App {
     pub(super) fn set_discord_enabled(&mut self, enabled: bool) {
@@ -231,7 +231,7 @@ impl App {
             && !self.update_announced
         {
             self.update_announced = true;
-            self.toast(format!("Update BitChord v{version} ready in Settings"));
+            self.notes_dialog = Some(notes::NotesDialog { version, ready: true });
         }
     }
 

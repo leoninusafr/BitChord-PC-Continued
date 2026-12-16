@@ -2581,12 +2581,22 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
                 }
             }
         };
+        let ready_dot = matches!(&state, State::Ready { .. });
+        let paint_title = |ui: &Ui, pos: egui::Pos2, g: std::sync::Arc<egui::Galley>| {
+            if ready_dot {
+                let c = pos2(pos.x + 5.0, pos.y + g.size().y * 0.5);
+                ui.painter().circle_filled(c, 4.0, Color32::from_rgb(34, 197, 94));
+                ui.painter().galley(pos2(pos.x + 15.0, pos.y), g, theme::text());
+            } else {
+                ui.painter().galley(pos, g, theme::text());
+            }
+        };
         if wide {
             let h = text_h.max(42.0);
             let (rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
             let top = rect.center().y - text_h / 2.0;
             let title_h = title_g.size().y;
-            ui.painter().galley(pos2(rect.left(), top), title_g, theme::text());
+            paint_title(ui, pos2(rect.left(), top), title_g);
             ui.painter().galley(pos2(rect.left(), top + title_h + 4.0), desc_g, theme::text_dim());
             let ctl = Rect::from_min_max(pos2(rect.left() + text_w + 16.0, rect.top()), rect.max);
             ui.scope_builder(egui::UiBuilder::new().max_rect(ctl).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
@@ -2596,7 +2606,7 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
         } else {
             let (rect, _) = ui.allocate_exact_size(vec2(w, text_h), Sense::hover());
             let title_h = title_g.size().y;
-            ui.painter().galley(rect.min, title_g, theme::text());
+            paint_title(ui, rect.min, title_g);
             ui.painter().galley(pos2(rect.left(), rect.top() + title_h + 4.0), desc_g, theme::text_dim());
             ui.add_space(10.0);
             ui.horizontal_wrapped(|ui| {

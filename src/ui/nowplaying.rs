@@ -29,16 +29,6 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
         .show(ctx, |ui| {
             // Swallow input so the page underneath doesn't react.
             ui.allocate_rect(rect, Sense::click_and_drag());
-            // Escape exits fullscreen or now playing; F toggles true OS fullscreen
-            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                if app.fullscreen {
-                    app.set_fullscreen(ctx, false);
-                } else {
-                    app.np_open = false;
-                }
-            } else if !ctx.egui_wants_keyboard_input() && ui.input(|i| i.modifiers.is_none() && i.key_pressed(egui::Key::F)) {
-                app.set_fullscreen(ctx, !app.fullscreen);
-            }
             // It covers the window's top too: that still moves the window.
             if !app.fullscreen {
                 super::titlebar::drag_area(ui, Rect::from_min_size(rect.min, vec2(rect.width(), super::titlebar::HEIGHT)), "now-playing");
@@ -151,20 +141,6 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
             if app.fullscreen {
                 app.set_fullscreen(ui.ctx(), false);
             }
-        }
-    }
-    let br_vis = theme::anim_bool(ui.ctx(), "np-br-fs-vis", active_mouse, 0.22);
-    if br_vis > 0.02 {
-        let br_btn_r = Rect::from_min_size(pos2(area.right() - 36.0, area.bottom() - 36.0), Vec2::splat(36.0));
-        let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(br_btn_r).layout(egui::Layout::right_to_left(egui::Align::Center)));
-        bui.multiply_opacity(br_vis);
-        let (glyph, tip) = if app.fullscreen {
-            (icon::SHRINK, "Exit fullscreen (F / Esc)")
-        } else {
-            (icon::EXPAND, "Fullscreen (F)")
-        };
-        if icon_button(&mut bui, glyph, 20.0, tip, false).clicked() {
-            app.set_fullscreen(ui.ctx(), !app.fullscreen);
         }
     }
 
@@ -330,6 +306,21 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
             && ui.interact(right_gap, ui.scope_id().with("np-fs-right-exit"), Sense::click()).clicked()
         {
             app.set_fullscreen(ui.ctx(), false);
+        }
+    }
+    let br_vis = theme::anim_bool(ui.ctx(), "np-br-fs-vis", active_mouse, 0.22);
+    if br_vis > 0.02 {
+        let br_btn_r = Rect::from_min_size(pos2(area.right() - 24.0, area.bottom() - 36.0), Vec2::splat(36.0));
+        let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(br_btn_r).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)));
+        bui.set_clip_rect(br_btn_r.expand(4.0));
+        bui.multiply_opacity(br_vis);
+        let (glyph, tip) = if app.fullscreen {
+            (icon::SHRINK, "Exit fullscreen (F / Esc)")
+        } else {
+            (icon::EXPAND, "Fullscreen (F)")
+        };
+        if icon_button(&mut bui, glyph, 18.0, tip, false).clicked() {
+            app.set_fullscreen(ui.ctx(), !app.fullscreen);
         }
     }
     if app.fullscreen && !active_mouse && !ui.ctx().egui_is_using_pointer() {
