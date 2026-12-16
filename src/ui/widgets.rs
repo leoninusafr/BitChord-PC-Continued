@@ -1221,9 +1221,10 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
         let tr = theme::thumb_radius();
         paint_cover(ui, img, &t.thumbs, tr, 1.0);
         if o.pick {
-            let play = named(ui.interact(img, base.id.with("cover"), Sense::click()), "Play").on_hover_text("Play").on_hover_cursor(egui::CursorIcon::PointingHand);
+            let label = if o.current && o.playing { "Pause" } else { "Play" };
+            let play = named(ui.interact(img, base.id.with("cover"), Sense::click()), label).on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand);
             if play.clicked() {
-                acts.push(Action::Play(vec![t.clone()], 0));
+                acts.push(if o.current { Action::TogglePlay } else { Action::Play(vec![t.clone()], 0) });
             }
         }
         if o.current {

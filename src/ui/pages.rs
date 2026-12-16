@@ -259,7 +259,7 @@ fn song_grid(ui: &mut Ui, rows_ctx: &Rows, liked: &HashSet<String>, acts: &mut V
     let (l, r) = shelf_header(ui, title, strap, None, true);
     let nudge = r as i32 - l as i32;
     let col_w = feed_tile(ui, false);
-    let mut picked = None;
+    let mut picked: Option<(usize, bool)> = None;
     let (_, reached_end) = h_scroll(ui, id, nudge, tracks.len().div_ceil(rows.max(1)), col_w, 20.0, |ui| {
         ui.spacing_mut().item_spacing.x = 20.0;
         for (c, col) in tracks.chunks(rows.max(1)).enumerate() {
@@ -269,15 +269,15 @@ fn song_grid(ui: &mut Ui, rows_ctx: &Rows, liked: &HashSet<String>, acts: &mut V
                     for (i, t) in col.iter().enumerate() {
                         let o = rows_ctx.opts(liked, t, None, false);
                         if track_row(ui, t, &o, acts).clicked() {
-                            picked = Some(c * rows + i);
+                            picked = Some((c * rows + i, o.current));
                         }
                     }
                 });
             });
         }
     });
-    if let Some(i) = picked {
-        acts.push(Action::Radio(tracks[i].clone()));
+    if let Some((i, is_cur)) = picked {
+        acts.push(if is_cur { Action::TogglePlay } else { Action::Radio(tracks[i].clone()) });
     }
     reached_end
 }
@@ -308,7 +308,7 @@ fn list(ui: &mut Ui, rows: &Rows, liked: &HashSet<String>, tracks: &[Track], sho
             if selecting || mods.command || mods.shift {
                 sel.pick(page, i, mods.shift);
             } else {
-                acts.push(Action::Play(tracks.to_vec(), i));
+                acts.push(if o.current { Action::TogglePlay } else { Action::Play(tracks.to_vec(), i) });
             }
         }
     });
@@ -659,25 +659,47 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
         return;
     }
 
-    let paint_spotify_track_row = |ui: &mut Ui, t: &crate::transfer::spotify::Track, id_salt: &str, show_badge: bool, acts: &mut Vec<Action>| {
+    let paint_spotify_track_row = |ui: &mut Ui, rows: &Rows, t: &crate::transfer::spotify::Track, id_salt: &str, show_badge: bool, acts: &mut Vec<Action>| {
+        let is_cur = rows.current_sp_keys.contains(&format!("{} - {}", t.name.to_lowercase(), t.artist_line().to_lowercase()));
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         let h = theme::anim_bool(ui.ctx(), resp.id.with(id_salt), resp.hovered(), 0.12);
-        if h > 0.0 {
+        if is_cur {
+            ui.painter().rect_filled(rect, 8.0, theme::with_alpha(rows.accent, 0.12 + 0.06 * h));
+        } else if h > 0.0 {
             ui.painter().rect_filled(rect, 8.0, theme::glass(0.06 * h));
         }
         let cy = rect.center().y;
         let thumb_r = Rect::from_center_size(pos2(rect.left() + 28.0, cy), Vec2::splat(36.0));
         paint_cover(ui, thumb_r, &super::transfer::spotify_thumbs(&t.art), 6.0, 1.0);
 
-        if h > 0.0 {
+        if is_cur {
+            ui.painter().rect_filled(thumb_r, 6.0, theme::shade(0.45_f32.max(0.5 * h)));
+            let idle_a = 1.0 - h;
+            if idle_a > 0.01 {
+                if rows.playing {
+                    widgets::equalizer(ui, thumb_r.shrink(9.0), rows.now, true, theme::with_alpha(Color32::WHITE, idle_a));
+                } else {
+                    widgets::play_pause_glyph(ui, thumb_r.center(), 7.0, theme::with_alpha(Color32::WHITE, idle_a), false);
+                }
+            }
+            if h > 0.01 {
+                widgets::play_pause_glyph(ui, thumb_r.center(), 7.0, theme::with_alpha(Color32::WHITE, h), rows.playing);
+            }
+        } else if h > 0.0 {
             ui.painter().rect_filled(thumb_r, 6.0, Color32::from_black_alpha((180.0 * h) as u8));
             widgets::play_triangle(ui, thumb_r.center(), 6.5, Color32::WHITE);
         }
 
         let tx = thumb_r.right() + 14.0;
         let max_text_w = (rect.right() - tx - if show_badge { 128.0 } else { 90.0 }).max(80.0);
-        let title_color = if h > 0.0 && show_badge { super::transfer::SPOTIFY } else { theme::text() };
+        let title_color = if is_cur {
+            rows.accent
+        } else if h > 0.0 && show_badge {
+            super::transfer::SPOTIFY
+        } else {
+            theme::text()
+        };
         widgets::text_at(ui, pos2(tx, cy - 17.0), &t.name, theme::semibold(14.5), title_color, max_text_w);
         widgets::text_at(ui, pos2(tx, cy + 2.0), &t.artist_line(), theme::regular(12.0), theme::text_dim(), max_text_w);
 
@@ -692,7 +714,7 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
         }
 
         if resp.clicked() {
-            acts.push(Action::PlaySpotify(t.clone()));
+            acts.push(if is_cur { Action::TogglePlay } else { Action::PlaySpotify(t.clone()) });
         }
     };
 
@@ -724,8 +746,9 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
             if !sp_tracks.is_empty() {
                 ui.label(RichText::new("Tracks").font(theme::bold(18.0)).color(super::transfer::SPOTIFY));
                 ui.add_space(8.0);
+                let sp_rows = Rows::new(app, now);
                 for t in sp_tracks {
-                    paint_spotify_track_row(ui, t, "sp_sh", true, &mut app.actions);
+                    paint_spotify_track_row(ui, &sp_rows, t, "sp_sh", true, &mut app.actions);
                 }
             }
 
@@ -957,11 +980,17 @@ fn search(app: &mut App, ui: &mut Ui, raw_q: &str, now: f64) {
             UnifiedSong::Ytm(idx, t) => {
                 let o = RowOpts { pick, ..rows.opts(liked, t, None, show_album) };
                 if track_row(ui, t, &o, acts).clicked() {
-                    acts.push(if pick { Action::TransferPick((*t).clone()) } else { Action::Play(yt_tracks.to_vec(), *idx) });
+                    acts.push(if pick {
+                        Action::TransferPick((*t).clone())
+                    } else if o.current {
+                        Action::TogglePlay
+                    } else {
+                        Action::Play(yt_tracks.to_vec(), *idx)
+                    });
                 }
             }
             UnifiedSong::Spotify(st) => {
-                paint_spotify_track_row(ui, st, id_salt, false, acts);
+                paint_spotify_track_row(ui, &rows, st, id_salt, false, acts);
             }
         }
     };
@@ -1809,7 +1838,7 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
         for &(i, t) in shown_songs.iter().take(visible_limit) {
             let o = rows.opts(&app.liked, t, None, true);
             if track_row(ui, t, &o, acts).clicked() {
-                acts.push(Action::Play(top.clone(), i));
+                acts.push(if o.current { Action::TogglePlay } else { Action::Play(top.clone(), i) });
             }
         }
         if needle.is_empty() && top.len() > 8 {
