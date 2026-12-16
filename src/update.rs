@@ -80,36 +80,64 @@ fn bundle_of(exe: &Path) -> Option<&Path> {
     exe.ancestors().nth(3).filter(|a| a.extension().is_some_and(|x| x == "app"))
 }
 
-/// Whether the running exe lives under Program Files (requires admin UAC for writes).
-fn in_program_files() -> bool {
-    let Ok(exe) = std::env::current_exe() else { return false };
-    std::env::var_os("ProgramFiles").map(PathBuf::from).is_some_and(|p| exe.starts_with(p))
-        || std::env::var_os("ProgramFiles(x86)").map(PathBuf::from).is_some_and(|p| exe.starts_with(p))
-}
-
-/// The release asset this copy updates from.
-fn asset_name(version: &str) -> String {
+/// Candidate release asset names for this copy, ordered by preference (case-insensitive).
+fn asset_candidates(version: &str) -> Vec<String> {
     let portable = portable_dir().is_some();
     let arch = std::env::consts::ARCH;
     if cfg!(target_os = "linux") {
         let kind = if portable { "portable-" } else { "" };
-        return format!("bitchord-{kind}{version}-linux-{arch}.tar.gz");
+        return vec![format!("bitchord-{kind}{version}-linux-{arch}.tar.gz")];
     }
     if cfg!(target_os = "macos") {
         return if portable {
-            format!("bitchord-portable-{version}-macos-{arch}.zip")
+            vec![format!("bitchord-portable-{version}-macos-{arch}.zip")]
         } else {
-            format!("bitchord-setup-{version}-macos-{arch}.dmg")
+            vec![format!("bitchord-setup-{version}-macos-{arch}.dmg")]
         };
     }
     let suffix = if cfg!(target_arch = "aarch64") { "-arm64" } else { "" };
-    if portable {
-        format!("bitchord-v{version}{suffix}-portable.zip")
-    } else if installed() && in_program_files() {
-        format!("bitchord-setup-{version}{suffix}.exe")
+    if installed() && !portable {
+        vec![
+            format!("bitchord-setup-{version}{suffix}.exe"),
+            format!("BitChord-{version}{suffix}-portable.zip"),
+            format!("bitchord-v{version}{suffix}-portable.zip"),
+        ]
     } else {
-        "bitchord.exe".to_owned()
+        vec![
+            format!("BitChord-{version}{suffix}-portable.zip"),
+            format!("bitchord-v{version}{suffix}-portable.zip"),
+            "bitchord.exe".to_owned(),
+            format!("bitchord-setup-{version}{suffix}.exe"),
+        ]
     }
+}
+
+fn find_release_asset<'a>(release: &'a serde_json::Value, version: &str) -> Option<(&'a serde_json::Value, String)> {
+    let assets = release["assets"].as_array()?;
+    for cand in asset_candidates(version) {
+        if let Some(a) = assets.iter().find(|x| {
+            x["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(&cand))
+        }) {
+            let name = a["name"].as_str().unwrap_or(&cand).to_owned();
+            return Some((a, name));
+        }
+    }
+    if cfg!(windows) {
+        let portable = portable_dir().is_some();
+        let want_zip = portable || !installed();
+        if want_zip
+            && let Some(a) = assets.iter().find(|x| {
+                x["name"].as_str().is_some_and(|n| {
+                    let l = n.to_ascii_lowercase();
+                    l.ends_with(".zip") && l.contains("portable")
+                })
+            })
+        {
+            let name = a["name"].as_str().unwrap_or_default().to_owned();
+            return Some((a, name));
+        }
+    }
+    None
 }
 
 /// The portable build's folder: the download ships a `portable.txt` beside the exe
@@ -328,17 +356,16 @@ impl Updater {
             }
         }
         let portable = portable_dir().is_some();
-        let want = asset_name(&version);
         // A release published before its installer was built: nothing to install
         // yet, so this isn't an error. The next check picks it up.
-        let Some(asset) = release["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"] == want.as_str())) else {
-            log::info!("update: release {tag} has no {want} yet");
+        let Some((asset, want)) = find_release_asset(&release, &version) else {
+            log::info!("update: release {tag} has no matching asset yet");
             return Ok(State::UpToDate);
         };
         let url = asset["browser_download_url"].as_str().ok_or_else(|| anyhow::anyhow!("asset has no URL"))?;
         let size = asset["size"].as_u64().unwrap_or(0);
         std::fs::create_dir_all(&self.dir)?;
-        let local_name = if want == "bitchord.exe" { format!("bitchord-{version}.exe") } else { want.clone() };
+        let local_name = if want.eq_ignore_ascii_case("bitchord.exe") { format!("bitchord-{version}.exe") } else { want.clone() };
         let path = self.dir.join(&local_name);
         if std::fs::metadata(&path).map(|m| m.len()).ok() != Some(size) || size == 0 {
             log::info!("update: downloading {version} ({size} bytes)");
@@ -375,9 +402,10 @@ impl Updater {
             }
         }
         let unpacked = self.dir.join(format!("ytm-rs-{version}"));
+        let want_lower = want.to_ascii_lowercase();
         let ready = if cfg!(target_os = "macos") && !portable {
             open_dmg(&path, &unpacked)?
-        } else if (portable || cfg!(unix)) && want != "bitchord.exe" {
+        } else if want_lower.ends_with(".zip") || ((portable || cfg!(unix)) && want_lower != "bitchord.exe") {
             unzip_exe(&path, &unpacked)?
         } else {
             path
@@ -403,7 +431,11 @@ impl Updater {
 
     #[cfg(windows)]
     fn run_installer(&self, installer: &Path, exe: &Path, relaunch: bool) {
-        if portable_dir().is_some() || !(installed() && in_program_files()) {
+        let is_setup = installer
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.to_ascii_lowercase().contains("setup"));
+        if portable_dir().is_some() || !installed() || !is_setup {
             return swap_exe(installer, exe, relaunch);
         }
         let is_nsis = exe.parent().is_some_and(|d| d.join("uninstall.exe").exists());
