@@ -1414,6 +1414,9 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                         acts.push(Action::SaveCollection(sid, !saved));
                     }
                 }
+                if !tracks.is_empty() && circle_action(ui, CircleGlyph::Char(icon::DOWNLOAD), "Download all", false).clicked() {
+                    acts.push(Action::DownloadAll(tracks.to_vec()));
+                }
                 if circle_action(ui, CircleGlyph::Char(icon::SEARCH), "Search in this list", filter_on).clicked() {
                     toggle_search = true;
                 }
@@ -2997,21 +3000,32 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
         });
         divider(ui);
         let now_s = ui.input(|i| i.time);
-        let sleep_desc = match app.sleep_until {
-            Some(until) if until > now_s => {
-                let mins = ((until - now_s) / 60.0).ceil() as u32;
-                format!("Pauses playback in ~{mins} min.")
+        let sleep_desc = if app.sleep_after_track {
+            "Pauses playback when the current song finishes.".to_owned()
+        } else {
+            match app.sleep_until {
+                Some(until) if until > now_s => {
+                    let mins = ((until - now_s) / 60.0).ceil() as u32;
+                    format!("Pauses playback in ~{mins} min.")
+                }
+                _ => "Automatically pause playback after a chosen duration (off by default).".to_owned(),
             }
-            _ => "Automatically pause playback after a chosen duration (off by default).".to_owned(),
         };
         setting_row(ui, "Sleep timer", Some(&sleep_desc), |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                if pill(ui, "Off", None, app.sleep_until.is_none()).clicked() {
+                if pill(ui, "Off", None, app.sleep_until.is_none() && !app.sleep_after_track).clicked() {
                     app.sleep_until = None;
+                    app.sleep_after_track = false;
+                }
+                if pill(ui, "End of track", None, app.sleep_after_track).clicked() {
+                    app.sleep_until = None;
+                    app.sleep_after_track = true;
+                    app.toast("Sleep timer: pausing after current track");
                 }
                 for mins in [15u32, 30, 45, 60] {
                     if pill(ui, &format!("{mins}m"), None, false).clicked() {
+                        app.sleep_after_track = false;
                         app.sleep_until = Some(now_s + f64::from(mins) * 60.0);
                         app.toast(format!("Sleep timer set for {mins} min"));
                     }

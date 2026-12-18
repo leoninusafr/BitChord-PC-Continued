@@ -131,6 +131,7 @@ pub enum Action {
     /// Rows (indices into the open playlist) to take out of it.
     RemoveFromPlaylist(Vec<usize>),
     Download(Track),
+    DownloadAll(Vec<Track>),
     NewPlaylist(Vec<Track>),
     EditPlaylist,
     /// The open playlist's collaboration settings.
@@ -579,6 +580,7 @@ pub struct App {
     pub show_karaoke_button: bool,
     pub karaoke: f32,
     pub sleep_until: Option<f64>,
+    pub sleep_after_track: bool,
     pub nerd_stats: bool,
     pub pick_seq: u64,
     fullscreen: bool,
@@ -962,6 +964,7 @@ impl App {
             show_karaoke_button: get("show_karaoke_button").is_some_and(|v| v == "1"),
             karaoke: 0.0,
             sleep_until: None,
+            sleep_after_track: false,
             nerd_stats: get("nerd_stats").is_some_and(|v| v == "1"),
             pick_seq: 0,
             fullscreen: false,

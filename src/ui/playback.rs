@@ -506,6 +506,7 @@ impl App {
         if let Some(at) = self.resume_at {
             // Last session's song, already counted when it started then (unless it was
             // another device's).
+            self.recoveries = 0;
             let report = std::mem::take(&mut self.resume_counts);
             self.play_current_at(at, report);
             return;

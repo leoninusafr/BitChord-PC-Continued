@@ -31,7 +31,14 @@ impl App {
             match ev {
                 AudioEvent::Finished { generation } if generation == self.generation && self.jam.guest() => {}
                 AudioEvent::Finished { generation } if generation == self.generation => {
-                    if self.queue.repeat == Repeat::One {
+                    if self.sleep_after_track {
+                        self.sleep_after_track = false;
+                        self.audio.send(AudioCmd::Stop);
+                        self.audio.status.position_ms.store(0, std::sync::atomic::Ordering::Relaxed);
+                        self.resume_at = Some(Duration::ZERO);
+                        self.resume_counts = true;
+                        self.toast("Sleep timer finished — paused after track");
+                    } else if self.queue.repeat == Repeat::One {
                         self.play_current();
                     } else if !self.queue.advance() {
                         // Queue ended with Repeat::Off: reset to 0:00 ready-to-replay so Play,
@@ -46,7 +53,7 @@ impl App {
                 }
                 AudioEvent::Finished { .. } => {}
                 // Crossfade into the next song; repeat-one and the end of the queue wait for the end.
-                AudioEvent::Ending { generation } if generation == self.generation && !self.jam.guest() && self.queue.repeat != Repeat::One => {
+                AudioEvent::Ending { generation } if generation == self.generation && !self.jam.guest() && self.queue.repeat != Repeat::One && !self.sleep_after_track => {
                     // Automix: the next song eases in under this one, which keeps the
                     // player until the blend has given the next song the louder half
                     // (see `MixFrom`).

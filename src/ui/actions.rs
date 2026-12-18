@@ -683,6 +683,22 @@ impl App {
                 let for_video = if self.playing_as().is_some_and(|s| s.id == track.id) { self.current_id().map(str::to_owned) } else { None };
                 self.backend.request(Req::Download { track, for_video });
             }
+            Action::DownloadAll(tracks) => {
+                let missing: Vec<Track> = tracks
+                    .into_iter()
+                    .filter(|t| crate::downloads::path(&t.id).is_none())
+                    .collect();
+                if missing.is_empty() {
+                    self.toast("All songs are already downloaded");
+                } else {
+                    let n = missing.len();
+                    self.toast(format!("Downloading {n} {}…", if n == 1 { "song" } else { "songs" }));
+                    for track in missing {
+                        self.active_downloads += 1;
+                        self.backend.request(Req::Download { track, for_video: None });
+                    }
+                }
+            }
             Action::AddToPlaylist(tracks) => {
                 if self.logged_in {
                     self.pick_seq = self.pick_seq.wrapping_add(1);
