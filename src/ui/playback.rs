@@ -273,6 +273,9 @@ impl App {
     /// failing, stay on the song, ready to resume from there.
     pub(super) fn recover(&mut self, at: Duration, reason: &str) {
         const MAX_RECOVERIES: u32 = 3;
+        if reason.contains("403") {
+            self.backend.report_visionos_403();
+        }
         if self.recoveries < MAX_RECOVERIES {
             self.recoveries += 1;
             log::warn!("playback interrupted at {at:?} ({reason}); reopening (try {})", self.recoveries);

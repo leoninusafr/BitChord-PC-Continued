@@ -489,6 +489,7 @@ pub struct Backend {
     songs: Arc<std::sync::Mutex<std::collections::HashMap<String, SongCell>>>,
     anti_ai: Arc<std::sync::atomic::AtomicBool>,
     ai_artists: Arc<std::sync::RwLock<std::collections::HashSet<String>>>,
+    visionos_403_until: Arc<std::sync::Mutex<Option<std::time::Instant>>>,
 }
 
 impl Backend {
@@ -515,10 +516,21 @@ impl Backend {
         {
             log::warn!("proxy relay: {e:#}");
         }
-        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), hires: Default::default(), atmos: Default::default(), reverted: Default::default(), songs: Default::default(), anti_ai: Arc::new(std::sync::atomic::AtomicBool::new(true)), ai_artists: Default::default() };
+        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), hires: Default::default(), atmos: Default::default(), reverted: Default::default(), songs: Default::default(), anti_ai: Arc::new(std::sync::atomic::AtomicBool::new(true)), ai_artists: Default::default(), visionos_403_until: Default::default() };
         backend.keep_signed_in();
         backend.load_ai_blocklist();
         Ok(backend)
+    }
+
+    pub fn report_visionos_403(&self) {
+        *self.visionos_403_until.lock().unwrap() = Some(std::time::Instant::now() + std::time::Duration::from_secs(600));
+    }
+
+    fn visionos_403_active(&self) -> bool {
+        self.visionos_403_until
+            .lock()
+            .unwrap()
+            .is_some_and(|until| until > std::time::Instant::now())
     }
 
     pub fn set_anti_ai(&self, on: bool) {
@@ -1620,6 +1632,9 @@ impl Backend {
             let (this, id, track) = (this.clone(), id.clone(), track.clone());
             let format = format.clone();
             Box::pin(async move {
+                if matches!(source, Source::VisionOs) {
+                    let _ = this.api.visitor_data(true).await;
+                }
                 let s = this.resolve_from(source, &id, format.clone(), track.as_ref()).await?;
                 // The buffer is laid out for the format it started with.
                 anyhow::ensure!(s.format == format, "the stream changed format");
@@ -1697,6 +1712,22 @@ impl Backend {
                 // Not fatal: the usual 128 kbps stream still plays.
                 Err(e) => log::warn!("high quality stream failed for {video_id} ({e:#}); using standard quality"),
             }
+        }
+        if self.visionos_403_active() {
+            if self.api.account().is_some() {
+                match self.resolve_from(Source::YtDlp, video_id, stream::Format::Aac, None).await {
+                    Ok(s) => return Ok((Source::YtDlp, s)),
+                    Err(e) => log::warn!("yt-dlp fallback failed for {video_id} ({e:#})"),
+                }
+                if self.jsc.ready() {
+                    match self.resolve_from(Source::WebMusic, video_id, stream::Format::Aac, None).await {
+                        Ok(s) => return Ok((Source::WebMusic, s)),
+                        Err(e) => log::warn!("web music fallback failed for {video_id} ({e:#})"),
+                    }
+                }
+            }
+            let _ = self.api.visitor_data(true).await;
+            return Ok((Source::VisionOs, self.resolve_from(Source::VisionOs, video_id, stream::Format::Aac, None).await?));
         }
         let opus = if best { stream::Format::Aac } else { stream::Format::Opus };
         match self.resolve_from(Source::VisionOs, video_id, opus, None).await {
