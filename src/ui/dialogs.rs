@@ -56,16 +56,13 @@ impl App {
                                 usize::MAX
                             }
                         });
-                        let avail_r = ui.max_rect();
-                        let sb_rect = egui::Rect::from_min_max(
-                            egui::pos2(avail_r.right() + 9.0, avail_r.top()),
-                            egui::pos2(avail_r.right() + 17.0, avail_r.bottom()),
-                        );
+                        let modal_max_h = (ctx.content_rect().height() - 220.0).clamp(260.0, 480.0);
+                        let list_h = ((cards.len().max(1) as f32) * 52.0 + 4.0).min(modal_max_h);
                         egui::ScrollArea::vertical()
                             .id_salt(("pick-playlist-scroll", self.pick_seq))
-                            .max_height(340.0)
-                            .auto_shrink([false, true])
-                            .scroll_bar_rect(sb_rect)
+                            .min_scrolled_height(list_h)
+                            .max_height(list_h)
+                            .auto_shrink([false, false])
                             .show(ui, |ui| {
                                 for card in cards {
                                     if let Target::Playlist(id) = card.target {
@@ -293,28 +290,41 @@ fn dialog_buttons(ui: &mut Ui, primary: &str, enabled: bool, accent: Color32) ->
     (ok, cancel)
 }
 
-/// Suggest a smart local playlist name from the seed track(s) and the user's naming style.
+/// Suggest a clean local playlist name from the track(s) without forcing a hardcoded "Vibes" suffix.
 fn suggest_playlist_name(tracks: &[crate::model::Track], existing: &[crate::model::Card]) -> String {
     let Some(first) = tracks.first() else {
-        return "New Mix".to_owned();
+        return "My playlist".to_owned();
     };
-    let artist = first.artists.first().map(|a| a.name.trim()).filter(|s| !s.is_empty());
-    let suffixes = ["Vibes", "Mix", "Essentials", "Late Night", "Sessions", "Radio"];
-    let preferred_suffix = suffixes
-        .iter()
-        .find(|suf| {
-            existing.iter().any(|c| c.title.to_lowercase().contains(&suf.to_lowercase()))
-        })
-        .copied()
-        .unwrap_or("Vibes");
-    if let Some(a) = artist {
-        let candidate = format!("{a} {preferred_suffix}");
-        if !existing.iter().any(|c| c.title.eq_ignore_ascii_case(&candidate)) {
-            return candidate;
-        }
-        return format!("{a} — {}", first.title);
+    let taken = |name: &str| existing.iter().any(|c| c.title.eq_ignore_ascii_case(name));
+    // Prefer the album name when distinct from the song title.
+    if let Some(album) = first.album.as_ref().map(|a| a.name.trim()).filter(|s| !s.is_empty())
+        && !album.eq_ignore_ascii_case(&first.title)
+        && !taken(album)
+    {
+        return album.to_owned();
     }
-    format!("{} {preferred_suffix}", first.title)
+    // Otherwise reuse a common suffix only if the user's own playlists actually use it.
+    let suffixes = ["Mix", "Vibes", "Essentials", "Late Night", "Sessions", "Favorites", "Playlist"];
+    if let Some(suf) = suffixes.iter().find(|suf| {
+        existing.iter().filter(|c| c.title.to_lowercase().contains(&suf.to_lowercase())).count() >= 2
+    }) {
+        if let Some(a) = first.artists.first().map(|a| a.name.trim()).filter(|s| !s.is_empty()) {
+            let cand = format!("{a} {suf}");
+            if !taken(&cand) {
+                return cand;
+            }
+        }
+    }
+    // Plain artist name or song title — never append an invented "Vibes" word.
+    if let Some(a) = first.artists.first().map(|a| a.name.trim()).filter(|s| !s.is_empty())
+        && !taken(a)
+    {
+        return a.to_owned();
+    }
+    if !first.title.trim().is_empty() && !taken(first.title.trim()) {
+        return first.title.trim().to_owned();
+    }
+    "My playlist".to_owned()
 }
 
 /// A lone right-aligned Done for a dialog whose changes apply as they're made.
