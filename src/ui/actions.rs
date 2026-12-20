@@ -300,7 +300,6 @@ impl App {
                 let name = radio.name.clone();
                 self.saved_radios.insert(0, radio);
                 self.save_radios();
-                self.active_vibe_radio = Some(id.clone());
                 self.go(Page::Radio(id));
                 self.toast(format!("Saved Vibe Radio \"{name}\""));
             }

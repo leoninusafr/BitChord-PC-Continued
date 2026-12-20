@@ -726,6 +726,26 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
     if h > 0.0 && !c.round {
         ui.painter().rect_filled(img, radius, theme::shade(0.20 * h));
     }
+    // Accept dragged songs dropped onto any editable playlist card on Home/Library.
+    if let Target::Playlist(pid) = &c.target {
+        let drag_key = egui::Id::unique("song-drag-payload");
+        let dragged: Option<Track> = ui.ctx().data(|d| d.get_temp::<Option<Track>>(drag_key).flatten());
+        let pointer = ui.input(|i| i.pointer.interact_pos().or(i.pointer.hover_pos()));
+        let down = ui.input(|i| i.pointer.any_down());
+        let editable = pid != "LM" && pid != "SE" && pid != "SS" && !pid.starts_with("RD") && !pid.starts_with("OLAK");
+        if editable
+            && let Some(ds) = dragged
+            && pointer.is_some_and(|p| rect.contains(p))
+        {
+            let accent = ui.ctx().data(|d| d.get_temp::<Color32>(egui::Id::unique("accent"))).unwrap_or(theme::RED);
+            ui.painter().rect_filled(img, radius, theme::with_alpha(accent, 0.25));
+            ui.painter().rect_stroke(img, radius, egui::Stroke::new(2.0, accent), egui::StrokeKind::Inside);
+            if !down {
+                acts.push(Action::AddTrackToPlaylist(pid.clone(), ds));
+                ui.ctx().data_mut(|d| d.insert_temp(drag_key, None::<Track>));
+            }
+        }
+    }
     // Play button rises into the corner on hover; on the playing item it stays up
     // and shows pause.
     let active = active_state(ui, &c.target);

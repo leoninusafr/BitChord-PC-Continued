@@ -108,9 +108,14 @@ fn details_content(app: &mut App, ui: &mut Ui) {
             let cover_size = (width - 4.0).min(420.0).max(180.0);
             let cover_x = ui.cursor().left() + (width - cover_size) / 2.0;
             let cover_rect = Rect::from_min_size(pos2(cover_x, ui.cursor().top()), Vec2::splat(cover_size));
-            let (_, cover_resp) = ui.allocate_exact_size(Vec2::splat(cover_size), Sense::click());
+            let (_, cover_resp) = ui.allocate_exact_size(Vec2::splat(cover_size), Sense::click_and_drag());
             let has_album = t.album.as_ref().and_then(|a| a.id.as_ref()).is_some();
-            let cover_resp = if has_album {
+            if cover_resp.drag_started() || cover_resp.dragged() {
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("song-drag-payload"), Some(t.clone())));
+            }
+            let cover_resp = if cover_resp.dragged() {
+                cover_resp.on_hover_cursor(egui::CursorIcon::Grabbing)
+            } else if has_album {
                 cover_resp.on_hover_cursor(egui::CursorIcon::PointingHand)
             } else {
                 cover_resp

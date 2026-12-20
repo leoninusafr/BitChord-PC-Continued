@@ -1645,7 +1645,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
             let ar = ui.interact(cover, ui.scope_id().with("bar-art"), Sense::click_and_drag());
             let ar_dragged = ar.dragged();
             let ar = named(ar, "Open now playing").on_hover_cursor(if ar_dragged { egui::CursorIcon::Grabbing } else { egui::CursorIcon::PointingHand });
-            if ar.drag_started() || ar.dragged() {
+            if ar.drag_started() || ar_dragged {
                 ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("song-drag-payload"), Some(t.clone())));
             }
             let ah = theme::anim_bool(&ctx, ar.id.with("h"), ar.hovered(), 0.15);
@@ -1719,8 +1719,14 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let title_w = tr.width();
     if let Some(t) = &track {
         let drag_r = ui.interact(title_rect, ui.scope_id().with("bar-title-drag"), Sense::click_and_drag());
-        let tre = named(tre, &t.title).on_hover_cursor(if drag_r.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::PointingHand });
-        if drag_r.drag_started() || drag_r.dragged() {
+        let hovered = tre.hovered() || drag_r.hovered();
+        let dragged = drag_r.dragged();
+        let tre = named(tre, &t.title).on_hover_cursor(if dragged { egui::CursorIcon::Grabbing } else { egui::CursorIcon::PointingHand });
+        if hovered && !dragged {
+            let ul_right = (text_l + title_w).min(title_rect.right());
+            ui.painter().hline(text_l..=ul_right, title_rect.bottom() - 2.0, egui::Stroke::new(1.0, theme::text()));
+        }
+        if drag_r.drag_started() || dragged {
             ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("song-drag-payload"), Some(t.clone())));
         }
         if tre.clicked() || drag_r.clicked() {

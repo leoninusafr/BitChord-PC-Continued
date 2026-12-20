@@ -2499,96 +2499,157 @@ fn vibe_radio(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     };
     let rows = Rows::new(app, now);
     let accent = app.accent_color();
-    let is_active = app.active_vibe_radio.as_deref() == Some(id) && app.playing();
+    // Stay on Pause while buffering during track transitions to avoid flickering.
+    let is_active = app.active_vibe_radio.as_deref() == Some(id) && (app.playing() || app.buffering);
     let is_loading = app.vibe_radio_pending.as_ref().is_some_and(|(pid, _)| pid == id);
 
-    // Header
-    ui.add_space(18.0);
-    ui.horizontal(|ui| {
-        let (cover, _) = ui.allocate_exact_size(Vec2::splat(172.0), Sense::hover());
-        widgets::soft_shadow(ui, cover, 12.0, 20.0, 0.45);
-        if radio.thumbs.is_empty() {
-            ui.painter().rect_filled(cover, 12.0, theme::with_alpha(accent, 0.2));
-            widgets::icon_at(ui, cover.center(), icon::RADIO, 48.0, accent);
-        } else {
-            paint_cover(ui, cover, &radio.thumbs, 12.0, 1.0);
-        }
-        ui.add_space(24.0);
-        ui.vertical(|ui| {
-            ui.label(RichText::new("VIBE RADIO").font(theme::semibold(12.0)).color(accent));
-            if let Some((rid, buf)) = &mut app.radio_rename
-                && rid == id
-            {
-                let mut cancel_rename = false;
-                ui.horizontal(|ui| {
-                    let ed = ui.add(egui::TextEdit::singleline(buf).desired_width(280.0));
-                    let enter = ed.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    if pill(ui, "Save", None, true).clicked() || enter {
-                        let new_name = buf.clone();
-                        app.actions.push(Action::RenameVibeRadio(id.to_owned(), new_name));
-                    }
-                    if pill(ui, "Cancel", None, false).clicked() {
-                        cancel_rename = true;
-                    }
-                });
-                if cancel_rename {
-                    app.radio_rename = None;
-                }
-            } else {
-                ui.label(RichText::new(&radio.name).font(theme::bold(34.0)).color(theme::text()));
-            }
-            ui.add_space(4.0);
-            let sub = format!(
-                "{} vibe {} · {} recent",
-                radio.seeds.len(),
-                if radio.seeds.len() == 1 { "anchor" } else { "anchors" },
-                radio.history.len(),
-            );
-            ui.label(RichText::new(sub).font(theme::regular(13.5)).color(theme::text_dim()));
-            ui.add_space(14.0);
+    // Distinct Vibe Radio ambient hero card (not a standard playlist header)
+    ui.add_space(16.0);
+    egui::Frame::new()
+        .fill(theme::with_alpha(accent, 0.11))
+        .stroke(egui::Stroke::new(1.0, theme::with_alpha(accent, 0.28)))
+        .corner_radius(16.0)
+        .inner_margin(egui::Margin::same(22))
+        .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
-                let label = if is_loading { "Loading…" } else if is_active { "Pause" } else { "Play" };
-                let glyph = if is_active { icon::PAUSE } else { icon::PLAY };
-                if pill(ui, label, Some(glyph), true).clicked() && !is_loading {
-                    if app.active_vibe_radio.as_deref() == Some(id) {
-                        app.actions.push(Action::TogglePlay);
+                // Stacked multi-anchor cover collage (up to 3 covers)
+                let collage_w = if radio.seeds.len() >= 3 { 164.0 } else if radio.seeds.len() == 2 { 150.0 } else { 136.0 };
+                let (col_rect, _) = ui.allocate_exact_size(vec2(collage_w, 136.0), Sense::hover());
+                let back_count = radio.seeds.len().min(3);
+                if back_count == 0 {
+                    ui.painter().rect_filled(col_rect, 12.0, theme::with_alpha(accent, 0.22));
+                    widgets::icon_at(ui, col_rect.center(), icon::RADIO, 42.0, accent);
+                } else {
+                    for i in (0..back_count).rev() {
+                        let off = i as f32 * 14.0;
+                        let sz = 136.0 - i as f32 * 12.0;
+                        let r = Rect::from_min_size(pos2(col_rect.left() + off, col_rect.center().y - sz * 0.5), Vec2::splat(sz));
+                        widgets::soft_shadow(ui, r, 12.0, 14.0, 0.35);
+                        if radio.seeds[i].thumbs.is_empty() {
+                            ui.painter().rect_filled(r, 12.0, theme::with_alpha(accent, 0.24));
+                            widgets::icon_at(ui, r.center(), icon::RADIO, 30.0, accent);
+                        } else {
+                            paint_cover(ui, r, &radio.seeds[i].thumbs, 12.0, 1.0);
+                        }
+                        if i > 0 {
+                            ui.painter().rect_filled(r, 12.0, theme::shade(0.28));
+                        }
+                        ui.painter().rect_stroke(r, 12.0, egui::Stroke::new(1.0, theme::glass(0.2)), egui::StrokeKind::Inside);
+                    }
+                }
+
+                ui.add_space(24.0);
+                ui.vertical(|ui| {
+                    // Badge pill
+                    let badge_text = if is_active { "VIBE RADIO · LIVE" } else { "VIBE RADIO" };
+                    egui::Frame::new()
+                        .fill(theme::with_alpha(accent, if is_active { 0.28 } else { 0.16 }))
+                        .corner_radius(999.0)
+                        .inner_margin(egui::Margin::symmetric(10, 3))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(badge_text).font(theme::semibold(11.0)).color(accent));
+                        });
+                    ui.add_space(6.0);
+                    if let Some((rid, buf)) = &mut app.radio_rename
+                        && rid == id
+                    {
+                        let mut cancel_rename = false;
+                        ui.horizontal(|ui| {
+                            let ed = ui.add(egui::TextEdit::singleline(buf).desired_width(280.0));
+                            let enter = ed.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                            if pill(ui, "Save", None, true).clicked() || enter {
+                                let new_name = buf.clone();
+                                app.actions.push(Action::RenameVibeRadio(id.to_owned(), new_name));
+                            }
+                            if pill(ui, "Cancel", None, false).clicked() {
+                                cancel_rename = true;
+                            }
+                        });
+                        if cancel_rename {
+                            app.radio_rename = None;
+                        }
                     } else {
-                        app.actions.push(Action::PlayVibeRadio(id.to_owned(), false));
+                        ui.label(RichText::new(&radio.name).font(theme::bold(32.0)).color(theme::text()));
                     }
-                }
-                if circle_action(ui, CircleGlyph::Char(icon::SHUFFLE), "Shuffle Vibe Radio", false).clicked() && !is_loading {
-                    app.actions.push(Action::PlayVibeRadio(id.to_owned(), true));
-                }
-                let more = circle_action(ui, CircleGlyph::More, "More", false);
-                egui::Popup::menu(&more).show(|ui| {
-                    ui.set_width(190.0);
-                    if widgets::menu_action(ui, None, "Rename") {
-                        app.radio_rename = Some((id.to_owned(), radio.name.clone()));
-                    }
-                    if widgets::menu_action_block(ui, "Delete Vibe Radio") {
-                        app.actions.push(Action::DeleteVibeRadio(id.to_owned()));
-                    }
+                    ui.add_space(4.0);
+                    let sub = format!(
+                        "{} {} · {} in recent flow · endless",
+                        radio.seeds.len(),
+                        if radio.seeds.len() == 1 { "anchor" } else { "anchors" },
+                        radio.history.len(),
+                    );
+                    ui.label(RichText::new(sub).font(theme::regular(13.0)).color(theme::text_dim()));
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
+                        let label = if is_loading { "Loading…" } else if is_active { "Pause" } else { "Play" };
+                        let glyph = if is_active { icon::PAUSE } else { icon::PLAY };
+                        if pill(ui, label, Some(glyph), true).clicked() && !is_loading {
+                            if app.active_vibe_radio.as_deref() == Some(id) {
+                                app.actions.push(Action::TogglePlay);
+                            } else {
+                                app.actions.push(Action::PlayVibeRadio(id.to_owned(), false));
+                            }
+                        }
+                        if circle_action(ui, CircleGlyph::Char(icon::SHUFFLE), "Shuffle Vibe Radio", false).clicked() && !is_loading {
+                            app.actions.push(Action::PlayVibeRadio(id.to_owned(), true));
+                        }
+                        let more = circle_action(ui, CircleGlyph::More, "More", false);
+                        egui::Popup::menu(&more).show(|ui| {
+                            ui.set_width(190.0);
+                            if widgets::menu_action(ui, None, "Rename") {
+                                app.radio_rename = Some((id.to_owned(), radio.name.clone()));
+                            }
+                            if widgets::menu_action_block(ui, "Delete Vibe Radio") {
+                                app.actions.push(Action::DeleteVibeRadio(id.to_owned()));
+                            }
+                        });
+                    });
                 });
             });
         });
-    });
 
-    ui.add_space(24.0);
-    ui.label(RichText::new("Vibe Anchors").font(theme::bold(18.0)).color(theme::text()));
+    // Vibe Anchors as sleek horizontal cards (distinct from standard song list)
+    ui.add_space(22.0);
+    ui.label(RichText::new("Vibe Anchors").font(theme::bold(17.0)).color(theme::text()));
     ui.label(
-        RichText::new("Tracks marked with Sparkles steer the algorithm toward their shared vibe.")
+        RichText::new("These songs define the shared vibe via co-occurrence across YouTube radios.")
             .font(theme::regular(12.5))
             .color(theme::text_dim()),
     );
-    ui.add_space(8.0);
-    for t in &radio.seeds {
-        vibe_track_row(ui, &rows, &app.liked, t, id, true, &mut app.actions);
-    }
+    ui.add_space(10.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
+        for t in &radio.seeds {
+            let card_w = 240.0f32.min(ui.available_width());
+            let (rect, resp) = ui.allocate_exact_size(vec2(card_w, 58.0), Sense::click());
+            let resp = named(resp, &t.title).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
+            ui.painter().rect_filled(rect, 12.0, theme::with_alpha(accent, 0.08 + 0.06 * h));
+            ui.painter().rect_stroke(rect, 12.0, egui::Stroke::new(1.0, theme::with_alpha(accent, 0.28 + 0.2 * h)), egui::StrokeKind::Inside);
+            let art = Rect::from_min_size(pos2(rect.left() + 8.0, rect.center().y - 21.0), Vec2::splat(42.0));
+            paint_cover(ui, art, &t.thumbs, 8.0, 1.0);
+            let tx = art.right() + 10.0;
+            let tw = (rect.right() - tx - 38.0).max(40.0);
+            widgets::text_at(ui, pos2(tx, rect.top() + 11.0), &t.title, theme::semibold(13.0), theme::text(), tw);
+            widgets::text_at(ui, pos2(tx, rect.top() + 30.0), &t.artist_line(), theme::regular(11.5), theme::text_dim(), tw);
+            let sr = Rect::from_center_size(pos2(rect.right() - 20.0, rect.center().y), Vec2::splat(26.0));
+            let sresp = named(ui.interact(sr, resp.id.with("anchor"), Sense::click()), "Remove from Vibe Anchors")
+                .on_hover_text("Remove from Vibe Anchors")
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            widgets::icon_at(ui, sr.center(), icon::SPARKLES, 15.0, accent);
+            if sresp.clicked() {
+                app.actions.push(Action::ToggleVibeSeed(id.to_owned(), t.clone()));
+            } else if resp.clicked() {
+                let is_cur = rows.current.as_deref() == Some(t.id.as_str());
+                app.actions.push(if is_cur { Action::TogglePlay } else { Action::Play(vec![t.clone()], 0) });
+            }
+        }
+    });
 
     if !radio.history.is_empty() {
-        ui.add_space(22.0);
-        ui.label(RichText::new("Recent in this Radio").font(theme::bold(18.0)).color(theme::text()));
+        ui.add_space(24.0);
+        ui.label(RichText::new("Recent Radio Flow").font(theme::bold(17.0)).color(theme::text()));
         ui.label(
             RichText::new("Rolling history (up to 80 songs). Click Sparkles to lock a song into your Vibe Anchors.")
                 .font(theme::regular(12.5))
