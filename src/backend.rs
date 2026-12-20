@@ -74,6 +74,14 @@ pub enum Req {
     Radio { seed: String, song_of: Option<Track> },
     /// Fetch song recommendations for a user playlist without modifying the playback queue.
     RecommendPlaylist { playlist_id: String, seed: String },
+    /// Fetch and score tracks across multiple Vibe Radio seeds (co-occurrence).
+    VibeRadio {
+        radio_id: String,
+        seeds: Vec<Track>,
+        blocked: std::collections::HashSet<String>,
+        exclude: std::collections::HashSet<String>,
+        append: bool,
+    },
     /// Fetch an album/playlist and play it from the start.
     PlayCollection { target: Target },
     /// `at`: start position (non-zero when resuming last session's song). `report`: tell
@@ -132,6 +140,7 @@ impl Req {
             Req::AppleCover { .. } => "Apple artwork",
             Req::ArtistSignature { .. } => "Artist signature",
             Req::Radio { .. } => "Loading radio",
+            Req::VibeRadio { .. } => "Loading vibe radio",
             Req::RecommendPlaylist { .. } => "Loading recommendations",
             Req::PlayCollection { .. } => "Playback",
             Req::Play { .. } => "Playback",
@@ -286,6 +295,7 @@ pub enum Resp {
     /// A signature for an artist, already whitened for the header.
     ArtistSignature { key: String, signature: Option<crate::artist_signature::Signature> },
     Radio { seed: String, tracks: Vec<Track> },
+    VibeRadio { radio_id: String, tracks: Vec<Track>, append: bool },
     PlaylistRecommendations { playlist_id: String, tracks: Vec<Track> },
     /// What was asked to play (a `Req::PlayCollection`), and its songs.
     PlayQueue { target: Target, tracks: Vec<Track> },
@@ -916,6 +926,38 @@ impl Backend {
                         tracks = merged;
                     }
                     Resp::Radio { seed, tracks }
+                }
+                Req::VibeRadio { radio_id, seeds, blocked, exclude, append } => {
+                    let filter_ai = self.anti_ai.load(std::sync::atomic::Ordering::Relaxed);
+                    let mut chosen = seeds.clone();
+                    if chosen.len() > 5 {
+                        let rot = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs() as usize)
+                            .unwrap_or(0)
+                            % chosen.len();
+                        chosen.rotate_left(rot);
+                        chosen.truncate(5);
+                    }
+                    let mut tasks = tokio::task::JoinSet::new();
+                    for s in chosen {
+                        let api = self.api.clone();
+                        tasks.spawn(async move {
+                            ytm::radio(&api, &s.id, me, 45).await.unwrap_or_default()
+                        });
+                    }
+                    let mut seed_lists = Vec::new();
+                    while let Some(res) = tasks.join_next().await {
+                        if let Ok(mut list) = res {
+                            if filter_ai {
+                                let ai_set = self.ai_artists.read().unwrap();
+                                list.retain(|t| !is_ai_slop(t, &ai_set));
+                            }
+                            seed_lists.push(list);
+                        }
+                    }
+                    let tracks = crate::radio::score_vibe_candidates(seed_lists, &seeds, &blocked, &exclude);
+                    Resp::VibeRadio { radio_id, tracks, append }
                 }
                 Req::RecommendPlaylist { playlist_id, seed } => {
                     let mut tracks = ytm::radio(api, &seed, false, 20).await?;

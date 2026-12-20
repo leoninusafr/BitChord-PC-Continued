@@ -349,6 +349,13 @@ impl App {
         if let Some(m) = &mut self.media {
             m.set_playing(true);
         }
+        if report
+            && let Some(rid) = self.active_vibe_radio.clone()
+            && let Some(r) = self.saved_radios.iter_mut().find(|r| r.id == rid)
+        {
+            r.record_play(&track);
+            self.save_radios();
+        }
         self.top_up();
     }
 
@@ -380,12 +387,38 @@ impl App {
     /// Keep the queue topped up so autoplay never stalls at the end; a playlist still
     /// coming in goes first.
     pub(super) fn top_up(&mut self) {
+        if let Some(rid) = self.active_vibe_radio.clone()
+            && self.vibe_radio_pending.is_none()
+            && !self.jam.guest()
+            && let Some(idx) = self.queue.index
+            && self.queue.tracks.len().saturating_sub(idx) <= 6
+        {
+            self.request_vibe_radio(&rid, true, false);
+            return;
+        }
         if self.autoplay && !self.radio_pending && !self.spotify_matching && !self.jam.guest() && self.queue.fill.is_none() && self.queue.at_end()
             && let Some(t) = self.current().cloned()
         {
             self.radio_pending = true;
             self.backend.request(Req::Radio { song_of: self.song_of(&t), seed: t.id });
         }
+    }
+
+    pub(super) fn save_radios(&self) {
+        crate::radio::save_all(self.backend.data_dir(), &self.saved_radios);
+    }
+
+    pub(super) fn request_vibe_radio(&mut self, radio_id: &str, append: bool, shuffle: bool) {
+        let Some(r) = self.saved_radios.iter().find(|r| r.id == radio_id).cloned() else { return };
+        let exclude: std::collections::HashSet<String> = self.queue.tracks.iter().map(|t| t.id.clone()).collect();
+        self.vibe_radio_pending = Some((radio_id.to_owned(), shuffle));
+        self.backend.request(Req::VibeRadio {
+            radio_id: r.id,
+            seeds: r.seeds,
+            blocked: r.blocked_ids,
+            exclude,
+            append,
+        });
     }
 
     pub(crate) fn set_crossfade(&self) {

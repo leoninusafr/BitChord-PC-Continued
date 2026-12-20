@@ -12,6 +12,11 @@ use crate::jam::normalize_code as normalize;
 static PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// A plain later launch asked for the window (see `forward_show`).
 static SHOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn stop() {
+    STOPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
 /// What a plain later launch sends instead of a code.
 #[cfg_attr(not(windows), allow(dead_code))]
 const SHOW_MSG: &str = "show";
@@ -202,7 +207,13 @@ mod win {
 
     fn serve(pipe: Pipe, wake: impl Fn()) {
         loop {
+            if super::STOPPED.load(std::sync::atomic::Ordering::Relaxed) {
+                break;
+            }
             let connected = unsafe { ConnectNamedPipe(pipe.0, None) };
+            if super::STOPPED.load(std::sync::atomic::Ordering::Relaxed) {
+                break;
+            }
             if let Err(e) = connected {
                 // A client that connected between create/disconnect and this call.
                 if e.code() != ERROR_PIPE_CONNECTED.to_hresult() {

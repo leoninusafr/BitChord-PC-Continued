@@ -8,6 +8,7 @@ mod connect;
 mod fullscreen;
 mod glass;
 mod proxy;
+mod radio;
 mod remote;
 mod renderer;
 mod art;

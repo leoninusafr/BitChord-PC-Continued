@@ -922,6 +922,9 @@ pub fn song_menu(ui: &mut Ui, t: &Track, liked: bool, remove: Option<usize>, que
     if menu_action(ui, Some(icon::RADIO), "Start radio") {
         acts.push(Action::Radio(t.clone()));
     }
+    if menu_action(ui, Some(icon::SPARKLES), "Save as Vibe Radio") {
+        acts.push(Action::SaveVibeRadio(t.clone()));
+    }
     ui.add_space(3.0);
 }
 

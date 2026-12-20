@@ -889,6 +889,9 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
         if widgets::menu_action(ui, Some(icon::RADIO), "Start radio") {
             app.actions.push(Action::Radio(track.clone()));
         }
+        if widgets::menu_action(ui, Some(icon::SPARKLES), "Save as Vibe Radio") {
+            app.actions.push(Action::SaveVibeRadio(track.clone()));
+        }
         menu_divider(ui);
         let karaoke_on = app.karaoke > 0.01;
         if widgets::menu_action(

@@ -500,6 +500,39 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     }
                 }
             }
+            let accent = app.accent_color();
+            for r in &app.saved_radios {
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
+                if !ui.is_rect_visible(rect) {
+                    continue;
+                }
+                let resp = named(resp, &r.name).on_hover_cursor(egui::CursorIcon::PointingHand);
+                let resp = if collapsed { resp.on_hover_text(&r.name) } else { resp };
+                let selected = app.page == Page::Radio(r.id.clone());
+                let playing_this = app.active_vibe_radio.as_deref() == Some(r.id.as_str());
+                let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
+                if selected || h > 0.0 {
+                    ui.painter().rect_filled(rect, 8.0, theme::glass(if selected { 0.10 } else { 0.06 * h }));
+                }
+                let art_r = Rect::from_min_size(pos2(rect.left() + 8.0, rect.center().y - 17.0), Vec2::splat(34.0));
+                if r.thumbs.is_empty() {
+                    ui.painter().rect_filled(art_r, 6.0, theme::with_alpha(accent, 0.18));
+                    widgets::icon_at(ui, art_r.center(), icon::RADIO, 15.0, accent);
+                } else {
+                    paint_cover(ui, art_r, &r.thumbs, 6.0, 1.0);
+                }
+                if !collapsed {
+                    let tx = art_r.right() + 10.0;
+                    let tw = (rect.right() - tx - 8.0).max(20.0);
+                    let tcol = if playing_this { accent } else { theme::text() };
+                    text_at(ui, pos2(tx, rect.center().y - 15.0), &r.name, theme::semibold(13.0), tcol, tw);
+                    let sub = format!("Radio · {} anchors", r.seeds.len());
+                    text_at(ui, pos2(tx, rect.center().y + 2.0), &sub, theme::regular(11.5), theme::text_dim(), tw);
+                }
+                if resp.clicked() {
+                    app.actions.push(Action::Go(Page::Radio(r.id.clone())));
+                }
+            }
             for c in &visible {
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click_and_drag());
                 let id = match &c.target {

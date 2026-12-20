@@ -45,6 +45,7 @@ impl App {
                     }
                 }
                 // Play buttons and rows live on the page they play from.
+                self.active_vibe_radio = if let Page::Radio(id) = &self.page { Some(id.clone()) } else { None };
                 if let Page::Playlist(id) = &self.page {
                     let id = id.clone();
                     self.bump_playlist_mru(&id);
@@ -284,6 +285,67 @@ impl App {
                     }
                     ConnectEvent::Toast(msg) => self.toast(msg),
                 }
+            }
+            Action::SaveVibeRadio(seed) => {
+                let hist: Vec<Track> = self
+                    .queue
+                    .tracks
+                    .iter()
+                    .take(15)
+                    .filter(|t| t.id != seed.id)
+                    .cloned()
+                    .collect();
+                let radio = crate::radio::SavedRadio::new(seed, hist);
+                let id = radio.id.clone();
+                let name = radio.name.clone();
+                self.saved_radios.insert(0, radio);
+                self.save_radios();
+                self.active_vibe_radio = Some(id.clone());
+                self.go(Page::Radio(id));
+                self.toast(format!("Saved Vibe Radio \"{name}\""));
+            }
+            Action::PlayVibeRadio(id, shuffle_on) => {
+                self.request_vibe_radio(&id, false, shuffle_on);
+            }
+            Action::ToggleVibeSeed(id, track) => {
+                let title = track.title.clone();
+                if let Some(r) = self.saved_radios.iter_mut().find(|r| r.id == id) {
+                    let is_seed = r.toggle_seed(track);
+                    self.save_radios();
+                    self.toast(if is_seed {
+                        format!("Pinned \"{title}\" to Vibe Anchors")
+                    } else {
+                        format!("Moved \"{title}\" out of Vibe Anchors")
+                    });
+                }
+            }
+            Action::BlockFromVibeRadio(id, track_id) => {
+                if let Some(r) = self.saved_radios.iter_mut().find(|r| r.id == id) {
+                    r.block_track(&track_id);
+                    self.save_radios();
+                    self.toast("Removed from this Vibe Radio");
+                }
+            }
+            Action::RenameVibeRadio(id, name) => {
+                let clean = name.trim().to_owned();
+                if !clean.is_empty()
+                    && let Some(r) = self.saved_radios.iter_mut().find(|r| r.id == id)
+                {
+                    r.name = clean;
+                    self.save_radios();
+                }
+                self.radio_rename = None;
+            }
+            Action::DeleteVibeRadio(id) => {
+                self.saved_radios.retain(|r| r.id != id);
+                self.save_radios();
+                if self.active_vibe_radio.as_deref() == Some(id.as_str()) {
+                    self.active_vibe_radio = None;
+                }
+                if matches!(&self.page, Page::Radio(pid) if pid == &id) {
+                    self.go(Page::Home);
+                }
+                self.toast("Deleted Vibe Radio");
             }
             Action::ConnectHandoffToPhone => {
                 let tracks: Vec<crate::connect::ConnectTrack> = self

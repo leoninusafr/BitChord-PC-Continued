@@ -67,6 +67,7 @@ pub enum Page {
     Album(String),
     Playlist(String),
     SpotifyPlaylist(String),
+    Radio(String),
     Artist(String),
     Settings,
     /// Transfer from Spotify.
@@ -203,6 +204,18 @@ pub enum Action {
     ConnectEvent(crate::connect::ConnectEvent),
     /// Hand off current PC playback/queue to the connected BitChord phone
     ConnectHandoffToPhone,
+    /// Save a Vibe Radio from a track (and current radio history if active)
+    SaveVibeRadio(Track),
+    /// Start or shuffle a saved Vibe Radio by ID
+    PlayVibeRadio(String, bool),
+    /// Toggle a track as a pinned Vibe Anchor (`✨`) inside a saved Vibe Radio
+    ToggleVibeSeed(String, Track),
+    /// Exclude a track from a saved Vibe Radio ("Not this vibe")
+    BlockFromVibeRadio(String, String),
+    /// Rename a saved Vibe Radio
+    RenameVibeRadio(String, String),
+    /// Delete a saved Vibe Radio
+    DeleteVibeRadio(String),
 }
 
 enum Dialog {
@@ -578,6 +591,10 @@ pub struct App {
     pub settings_search: String,
     pub devices_show_qr: bool,
     pub show_karaoke_button: bool,
+    pub saved_radios: Vec<crate::radio::SavedRadio>,
+    pub active_vibe_radio: Option<String>,
+    pub vibe_radio_pending: Option<(String, bool)>,
+    pub radio_rename: Option<(String, String)>,
     pub karaoke: f32,
     pub sleep_until: Option<f64>,
     pub sleep_after_track: bool,
@@ -754,6 +771,7 @@ impl App {
                 b.wake();
             })
         };
+        let saved_radios = crate::radio::load_all(backend.data_dir());
         let mut app = Self {
             backend,
             audio,
@@ -962,6 +980,10 @@ impl App {
             settings_search: String::new(),
             devices_show_qr: false,
             show_karaoke_button: get("show_karaoke_button").is_some_and(|v| v == "1"),
+            saved_radios,
+            active_vibe_radio: None,
+            vibe_radio_pending: None,
+            radio_rename: None,
             karaoke: 0.0,
             sleep_until: None,
             sleep_after_track: false,
@@ -1276,7 +1298,7 @@ impl App {
             Page::Library(LibTab::History) => self.history.is_some(),
             Page::Library(LibTab::Uploads) => self.uploads.is_some(),
             Page::Library(LibTab::Songs) => self.opened(LIKED_MUSIC).is_some(),
-            Page::Library(LibTab::Spotify) | Page::SpotifyPlaylist(_) => true,
+            Page::Library(LibTab::Spotify) | Page::SpotifyPlaylist(_) | Page::Radio(_) => true,
             Page::Library(_) => self.library.is_some(),
             _ => false,
         };
@@ -2357,6 +2379,7 @@ impl eframe::App for App {
         if let (Some(glass), Some(gl)) = (&self.glass, gl) {
             glass.destroy(gl);
         }
+        crate::deeplink::stop();
         // A downloaded update installs only when the user restarted for it; nothing is
         // installed behind their back as the app closes.
         let update_ready = self.updater.as_ref().is_some_and(|u| matches!(u.state(), crate::update::State::Ready { .. }));
