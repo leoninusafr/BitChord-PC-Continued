@@ -83,26 +83,13 @@ impl App {
                             });
                     }
                     Dialog::NewPlaylist { title, tracks } => {
-                        let existing = self.library.as_ref().map(|l| l.playlists.as_slice()).unwrap_or(&[]);
-                        let suggestion = suggest_playlist_name(tracks, existing);
-                        let hint = if title.is_empty() { suggestion.as_str() } else { "My playlist" };
-                        let name = text_field(ui, "Name", title, false, hint);
+                        let name = text_field(ui, "Name", title, false, "My playlist");
                         if ui.memory(|m| m.focused().is_none()) { name.request_focus(); }
-                        if title.is_empty()
-                            && name.has_focus()
-                            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
-                        {
-                            *title = suggestion.clone();
-                        }
                         ui.add_space(8.0);
                         ui.label(
-                            egui::RichText::new(if title.is_empty() {
-                                "Private · Tab to accept suggestion · Enter to create"
-                            } else {
-                                "Private · only you can see it · Enter to create"
-                            })
-                            .font(theme::regular(12.5))
-                            .color(theme::text_faint()),
+                            egui::RichText::new("Private · only you can see it")
+                                .font(theme::regular(12.5))
+                                .color(theme::text_faint()),
                         );
                         ui.add_space(20.0);
                         let enter = (name.lost_focus() || name.has_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -288,43 +275,6 @@ fn dialog_buttons(ui: &mut Ui, primary: &str, enabled: bool, accent: Color32) ->
         cancel = widgets::pill(ui, "Cancel", None, false).clicked();
     });
     (ok, cancel)
-}
-
-/// Suggest a clean local playlist name from the track(s) without forcing a hardcoded "Vibes" suffix.
-fn suggest_playlist_name(tracks: &[crate::model::Track], existing: &[crate::model::Card]) -> String {
-    let Some(first) = tracks.first() else {
-        return "My playlist".to_owned();
-    };
-    let taken = |name: &str| existing.iter().any(|c| c.title.eq_ignore_ascii_case(name));
-    // Prefer the album name when distinct from the song title.
-    if let Some(album) = first.album.as_ref().map(|a| a.name.trim()).filter(|s| !s.is_empty())
-        && !album.eq_ignore_ascii_case(&first.title)
-        && !taken(album)
-    {
-        return album.to_owned();
-    }
-    // Otherwise reuse a common suffix only if the user's own playlists actually use it.
-    let suffixes = ["Mix", "Vibes", "Essentials", "Late Night", "Sessions", "Favorites", "Playlist"];
-    if let Some(suf) = suffixes.iter().find(|suf| {
-        existing.iter().filter(|c| c.title.to_lowercase().contains(&suf.to_lowercase())).count() >= 2
-    }) {
-        if let Some(a) = first.artists.first().map(|a| a.name.trim()).filter(|s| !s.is_empty()) {
-            let cand = format!("{a} {suf}");
-            if !taken(&cand) {
-                return cand;
-            }
-        }
-    }
-    // Plain artist name or song title — never append an invented "Vibes" word.
-    if let Some(a) = first.artists.first().map(|a| a.name.trim()).filter(|s| !s.is_empty())
-        && !taken(a)
-    {
-        return a.to_owned();
-    }
-    if !first.title.trim().is_empty() && !taken(first.title.trim()) {
-        return first.title.trim().to_owned();
-    }
-    "My playlist".to_owned()
 }
 
 /// A lone right-aligned Done for a dialog whose changes apply as they're made.
