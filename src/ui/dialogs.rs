@@ -69,7 +69,12 @@ impl App {
                             .show(ui, |ui| {
                                 for card in cards {
                                     if let Target::Playlist(id) = card.target {
-                                        if !id.starts_with("PL") { continue; }
+                                        let non_editable = id == "LM"
+                                            || id == "SE"
+                                            || id == "SS"
+                                            || id.starts_with("RD")
+                                            || id.starts_with("OLAK");
+                                        if non_editable { continue; }
                                         if dialog_row(ui, Some(&card.thumbs), None, &card.title) {
                                             self.bump_playlist_mru(&id);
                                             let video_ids = tracks.iter().map(|t| t.id.clone()).collect();
@@ -81,14 +86,32 @@ impl App {
                             });
                     }
                     Dialog::NewPlaylist { title, tracks } => {
-                        let name = text_field(ui, "Name", title, false, "My playlist");
+                        let existing = self.library.as_ref().map(|l| l.playlists.as_slice()).unwrap_or(&[]);
+                        let suggestion = suggest_playlist_name(tracks, existing);
+                        let hint = if title.is_empty() { suggestion.as_str() } else { "My playlist" };
+                        let name = text_field(ui, "Name", title, false, hint);
                         if ui.memory(|m| m.focused().is_none()) { name.request_focus(); }
+                        if title.is_empty()
+                            && name.has_focus()
+                            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
+                        {
+                            *title = suggestion.clone();
+                        }
                         ui.add_space(8.0);
-                        ui.label(egui::RichText::new("Private · only you can see it").font(theme::regular(12.5)).color(theme::text_faint()));
-                        ui.add_space(24.0);
-                        let enter = name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        ui.label(
+                            egui::RichText::new(if title.is_empty() {
+                                "Private · Tab to accept suggestion · Enter to create"
+                            } else {
+                                "Private · only you can see it · Enter to create"
+                            })
+                            .font(theme::regular(12.5))
+                            .color(theme::text_faint()),
+                        );
+                        ui.add_space(20.0);
+                        let enter = (name.lost_focus() || name.has_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
                         let (ok, cancel) = dialog_buttons(ui, "Create", !title.trim().is_empty(), accent);
                         if (ok || enter) && !title.trim().is_empty() {
+                            self.pending_playlist_thumbs = tracks.first().map(|t| t.thumbs.clone());
                             self.backend.request(Req::CreatePlaylist { title: title.trim().to_owned(), video_ids: tracks.iter().map(|t| t.id.clone()).collect() });
                             done = true;
                         }
@@ -253,7 +276,7 @@ fn privacy_picker(ui: &mut Ui, privacy: &mut Option<String>) {
 fn dialog_buttons(ui: &mut Ui, primary: &str, enabled: bool, accent: Color32) -> (bool, bool) {
     use egui::{Sense, vec2};
     let (mut ok, mut cancel) = (false, false);
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), 38.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         let fg = if accent.r() as u32 + accent.g() as u32 + accent.b() as u32 > 480 { Color32::from_gray(15) } else { Color32::WHITE };
         let g = ui.painter().layout_no_wrap(primary.to_owned(), theme::semibold(14.0), fg);
@@ -268,6 +291,30 @@ fn dialog_buttons(ui: &mut Ui, primary: &str, enabled: bool, accent: Color32) ->
         cancel = widgets::pill(ui, "Cancel", None, false).clicked();
     });
     (ok, cancel)
+}
+
+/// Suggest a smart local playlist name from the seed track(s) and the user's naming style.
+fn suggest_playlist_name(tracks: &[crate::model::Track], existing: &[crate::model::Card]) -> String {
+    let Some(first) = tracks.first() else {
+        return "New Mix".to_owned();
+    };
+    let artist = first.artists.first().map(|a| a.name.trim()).filter(|s| !s.is_empty());
+    let suffixes = ["Vibes", "Mix", "Essentials", "Late Night", "Sessions", "Radio"];
+    let preferred_suffix = suffixes
+        .iter()
+        .find(|suf| {
+            existing.iter().any(|c| c.title.to_lowercase().contains(&suf.to_lowercase()))
+        })
+        .copied()
+        .unwrap_or("Vibes");
+    if let Some(a) = artist {
+        let candidate = format!("{a} {preferred_suffix}");
+        if !existing.iter().any(|c| c.title.eq_ignore_ascii_case(&candidate)) {
+            return candidate;
+        }
+        return format!("{a} — {}", first.title);
+    }
+    format!("{} {preferred_suffix}", first.title)
 }
 
 /// A lone right-aligned Done for a dialog whose changes apply as they're made.

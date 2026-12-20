@@ -493,16 +493,16 @@ impl App {
             }
             Resp::LikedMany { video_ids, failed, like } => self.on_liked_many(video_ids, failed, like),
             Resp::PlaylistCreated { id, title, songs } => {
+                let thumbs = self.pending_playlist_thumbs.take().unwrap_or_default();
                 self.bump_playlist_mru(&id);
-                if let Some(lib) = &mut self.library
-                    && !lib.playlists.iter().any(|c| matches!(&c.target, crate::model::Target::Playlist(pid) if pid == &id))
-                {
+                let lib = self.library.get_or_insert_with(Default::default);
+                if !lib.playlists.iter().any(|c| matches!(&c.target, crate::model::Target::Playlist(pid) if pid == &id)) {
                     lib.playlists.insert(
                         0,
                         crate::model::Card {
                             title: title.clone(),
                             subtitle: if songs == 1 { "1 song".to_owned() } else { format!("{songs} songs") },
-                            thumbs: Vec::new(),
+                            thumbs,
                             target: crate::model::Target::Playlist(id.clone()),
                             round: false,
                             links: Vec::new(),

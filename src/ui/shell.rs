@@ -1642,8 +1642,12 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     match &track {
         Some(t) => {
             widgets::paint_cover_xfade(ui, egui::Id::unique("player-bar-art"), cover, &t.thumbs, 6.0, 1.0);
-            let ar = ui.interact(cover, ui.scope_id().with("bar-art"), Sense::click());
-            let ar = named(ar, "Open now playing").on_hover_cursor(egui::CursorIcon::PointingHand);
+            let ar = ui.interact(cover, ui.scope_id().with("bar-art"), Sense::click_and_drag());
+            let ar_dragged = ar.dragged();
+            let ar = named(ar, "Open now playing").on_hover_cursor(if ar_dragged { egui::CursorIcon::Grabbing } else { egui::CursorIcon::PointingHand });
+            if ar.drag_started() || ar.dragged() {
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("song-drag-payload"), Some(t.clone())));
+            }
             let ah = theme::anim_bool(&ctx, ar.id.with("h"), ar.hovered(), 0.15);
             if ah > 0.0 {
                 ui.painter().rect_filled(cover, 6.0, theme::glass(0.16 * ah));
@@ -1714,8 +1718,12 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     );
     let title_w = tr.width();
     if let Some(t) = &track {
-        let tre = named(tre, &t.title).on_hover_cursor(egui::CursorIcon::PointingHand);
-        if tre.clicked() {
+        let drag_r = ui.interact(title_rect, ui.scope_id().with("bar-title-drag"), Sense::click_and_drag());
+        let tre = named(tre, &t.title).on_hover_cursor(if drag_r.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::PointingHand });
+        if drag_r.drag_started() || drag_r.dragged() {
+            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("song-drag-payload"), Some(t.clone())));
+        }
+        if tre.clicked() || drag_r.clicked() {
             app.actions.push(Action::OpenNowPlaying(true));
         }
         egui::Popup::context_menu(&tre).show(|ui| {
