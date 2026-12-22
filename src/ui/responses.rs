@@ -413,35 +413,10 @@ impl App {
                     self.prefetch_next();
                 }
             }
-            Resp::VibeRadio { radio_id, mut tracks, append } => {
-                let shuffle_on = self.vibe_radio_pending.as_ref().is_some_and(|(id, sh)| id == &radio_id && *sh);
-                self.vibe_radio_pending = None;
-                if tracks.is_empty() {
-                    if !append {
-                        self.toast("Could not load tracks for this radio");
-                    }
-                    return;
-                }
-                if shuffle_on {
-                    shuffle(&mut tracks);
-                }
-                if append {
-                    if self.active_vibe_radio.as_deref() == Some(radio_id.as_str()) {
-                        for t in tracks {
-                            if !self.queue.tracks.iter().any(|q| q.id == t.id) {
-                                self.queue.tracks.push(t);
-                            }
-                        }
-                        if !self.buffering {
-                            self.prefetch_next();
-                        }
-                    }
-                } else {
-                    self.active_vibe_radio = Some(radio_id.clone());
-                    self.saved_radios.sort_by(|a, b| (b.id == radio_id).cmp(&(a.id == radio_id)).then_with(|| b.updated_at.cmp(&a.updated_at)));
-                    self.save_radios();
-                    self.queue_source = None;
-                    self.play_list_filling(tracks, 0, None);
+            Resp::Station { ask, tracks } => self.station_in(ask, tracks),
+            Resp::StationSearch { query, tracks } => {
+                if let Some(s) = &mut self.station_search {
+                    s.answered(query, tracks);
                 }
             }
             // Unless something else was asked to play meanwhile; shuffled as last asked.

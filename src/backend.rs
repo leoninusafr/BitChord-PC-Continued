@@ -74,14 +74,18 @@ pub enum Req {
     Radio { seed: String, song_of: Option<Track> },
     /// Fetch song recommendations for a user playlist without modifying the playback queue.
     RecommendPlaylist { playlist_id: String, seed: String },
-    /// Fetch and score tracks across multiple Vibe Radio seeds (co-occurrence).
-    VibeRadio {
-        radio_id: String,
+    /// More songs for a station, in the style of its `seeds`; `start`: it begins with them.
+    /// `queued` stays out, `recent` comes last.
+    Station {
+        ask: u64,
         seeds: Vec<Track>,
         blocked: std::collections::HashSet<String>,
-        exclude: std::collections::HashSet<String>,
-        append: bool,
+        queued: std::collections::HashSet<String>,
+        recent: std::collections::HashSet<String>,
+        start: bool,
     },
+    /// Songs to base a station on.
+    StationSearch(String),
     /// Fetch an album/playlist and play it from the start.
     PlayCollection { target: Target },
     /// `at`: start position (non-zero when resuming last session's song). `report`: tell
@@ -140,7 +144,8 @@ impl Req {
             Req::AppleCover { .. } => "Apple artwork",
             Req::ArtistSignature { .. } => "Artist signature",
             Req::Radio { .. } => "Loading radio",
-            Req::VibeRadio { .. } => "Loading vibe radio",
+            Req::Station { .. } => "Loading station",
+            Req::StationSearch(_) => "Search",
             Req::RecommendPlaylist { .. } => "Loading recommendations",
             Req::PlayCollection { .. } => "Playback",
             Req::Play { .. } => "Playback",
@@ -296,7 +301,8 @@ pub enum Resp {
     /// A signature for an artist, already whitened for the header.
     ArtistSignature { key: String, signature: Option<crate::artist_signature::Signature> },
     Radio { seed: String, tracks: Vec<Track> },
-    VibeRadio { radio_id: String, tracks: Vec<Track>, append: bool },
+    Station { ask: u64, tracks: Vec<Track> },
+    StationSearch { query: String, tracks: Vec<Track> },
     PlaylistRecommendations { playlist_id: String, tracks: Vec<Track> },
     /// What was asked to play (a `Req::PlayCollection`), and its songs.
     PlayQueue { target: Target, tracks: Vec<Track> },
@@ -764,6 +770,23 @@ impl Backend {
         });
     }
 
+    /// The radios of several songs, at once. One that fails is left out.
+    async fn radios(&self, seeds: Vec<Track>, me: bool) -> Vec<Vec<Track>> {
+        let mut tasks = tokio::task::JoinSet::new();
+        for s in seeds {
+            let api = self.api.clone();
+            tasks.spawn(async move { ytm::radio(&api, &s.id, me, 45).await.unwrap_or_default() });
+        }
+        let mut radios = tasks.join_all().await;
+        if self.anti_ai.load(std::sync::atomic::Ordering::Relaxed) {
+            let ai = self.ai_artists.read().unwrap();
+            for r in &mut radios {
+                r.retain(|t| !is_ai_slop(t, &ai));
+            }
+        }
+        radios
+    }
+
     async fn handle(&self, req: Req) -> Option<Resp> {
         let api = &*self.api;
         // Personalised pages ask as the account when signed in, like music.youtube.com.
@@ -928,37 +951,36 @@ impl Backend {
                     }
                     Resp::Radio { seed, tracks }
                 }
-                Req::VibeRadio { radio_id, seeds, blocked, exclude, append } => {
-                    let filter_ai = self.anti_ai.load(std::sync::atomic::Ordering::Relaxed);
-                    let mut chosen = seeds.clone();
-                    if chosen.len() > 5 {
-                        let rot = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|d| d.as_secs() as usize)
-                            .unwrap_or(0)
-                            % chosen.len();
-                        chosen.rotate_left(rot);
-                        chosen.truncate(5);
+                Req::Station { ask, seeds, blocked, queued, recent, start } => {
+                    let turn = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as usize).unwrap_or(0);
+                    // A few at a time, others each time, so all of them get their say.
+                    let few = |mut from: Vec<Track>, n: usize| {
+                        let by = turn % from.len().max(1);
+                        from.rotate_left(by);
+                        from.truncate(n);
+                        from
+                    };
+                    let chosen = few(seeds.clone(), 5);
+                    let opener = chosen.first().filter(|_| start).cloned();
+                    let mut radios = self.radios(chosen, me).await;
+                    let mut tracks = crate::radio::pick_songs(&radios, &seeds, &blocked, &queued, &recent);
+                    if tracks.iter().filter(|t| !recent.contains(&t.id)).count() < crate::radio::ENOUGH {
+                        // These radios have been played through: ask what goes with the songs
+                        // that fit best, so the station never runs dry.
+                        let near = crate::radio::pick_songs(&radios, &seeds, &blocked, &Default::default(), &Default::default());
+                        radios.extend(self.radios(few(near.into_iter().take(12).collect(), 3), me).await);
+                        tracks = crate::radio::pick_songs(&radios, &seeds, &blocked, &queued, &recent);
                     }
-                    let mut tasks = tokio::task::JoinSet::new();
-                    for s in chosen {
-                        let api = self.api.clone();
-                        tasks.spawn(async move {
-                            ytm::radio(&api, &s.id, me, 45).await.unwrap_or_default()
-                        });
+                    tracks.truncate(40);
+                    if let Some(t) = opener.filter(|_| !tracks.is_empty()) {
+                        tracks.insert(0, t);
                     }
-                    let mut seed_lists = Vec::new();
-                    while let Some(res) = tasks.join_next().await {
-                        if let Ok(mut list) = res {
-                            if filter_ai {
-                                let ai_set = self.ai_artists.read().unwrap();
-                                list.retain(|t| !is_ai_slop(t, &ai_set));
-                            }
-                            seed_lists.push(list);
-                        }
-                    }
-                    let tracks = crate::radio::score_vibe_candidates(seed_lists, &seeds, &blocked, &exclude);
-                    Resp::VibeRadio { radio_id, tracks, append }
+                    Resp::Station { ask, tracks }
+                }
+                Req::StationSearch(query) => {
+                    let mut tracks = ytm::search_songs(api, &query, false).await?;
+                    tracks.truncate(6);
+                    Resp::StationSearch { query, tracks }
                 }
                 Req::RecommendPlaylist { playlist_id, seed } => {
                     let mut tracks = ytm::radio(api, &seed, false, 20).await?;

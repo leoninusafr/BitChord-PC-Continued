@@ -7,6 +7,7 @@ use crate::model::{Target, Track};
 
 use super::lists::LIKED_MUSIC;
 use super::queue::QueueFill;
+use super::station::from_spotify;
 use super::{Action, App, Dialog, LibTab, NpTab, Page, RightTab, jam, transfer};
 
 impl App {
@@ -45,7 +46,7 @@ impl App {
                     }
                 }
                 // Play buttons and rows live on the page they play from.
-                self.active_vibe_radio = if let Page::Radio(id) = &self.page { Some(id.clone()) } else { None };
+                let station = if let Page::Radio(id) = &self.page { Some(id.clone()) } else { None };
                 if let Page::Playlist(id) = &self.page {
                     let id = id.clone();
                     self.bump_playlist_mru(&id);
@@ -62,7 +63,7 @@ impl App {
                     let o = self.opened(id).filter(|o| o.c.tracks.len() == tracks.len())?;
                     Some(QueueFill { id: id.to_owned(), load: o.load, shuffled: o.c.tracks.iter().zip(&tracks).any(|(a, b)| a.id != b.id), ran_out: false })
                 });
-                self.play_list_filling(tracks, i, fill);
+                self.play_from(tracks, i, fill, station);
             }
             Action::TogglePlay => self.toggle(),
             Action::ShuffleToggle => self.toggle_shuffle(),
@@ -286,65 +287,73 @@ impl App {
                     ConnectEvent::Toast(msg) => self.toast(msg),
                 }
             }
-            Action::SaveVibeRadio(seed) => {
-                let hist: Vec<Track> = self
-                    .queue
-                    .tracks
-                    .iter()
-                    .take(15)
-                    .filter(|t| t.id != seed.id)
-                    .cloned()
-                    .collect();
-                let radio = crate::radio::SavedRadio::new(seed, hist);
-                let id = radio.id.clone();
-                let name = radio.name.clone();
-                self.saved_radios.insert(0, radio);
-                self.save_radios();
-                self.go(Page::Radio(id));
-                self.toast(format!("Saved Vibe Radio \"{name}\""));
+            Action::AddToStation(t) => {
+                if from_spotify(&t) {
+                    self.find_then(t, Action::AddToStation);
+                } else if self.stations.is_empty() {
+                    self.new_station(t, Vec::new());
+                } else {
+                    self.dialog = Some(Dialog::PickStation(t));
+                }
             }
-            Action::PlayVibeRadio(id, shuffle_on) => {
-                self.request_vibe_radio(&id, false, shuffle_on);
-            }
-            Action::ToggleVibeSeed(id, track) => {
+            Action::NewStation(t) => self.new_station(t, Vec::new()),
+            Action::SaveAutoplay => self.save_autoplay(),
+            Action::PlayStation(id) => self.request_station(&id, true),
+            Action::StationAdd(id, track) if from_spotify(&track) => self.find_then(track, move |hit| Action::StationAdd(id, hit)),
+            Action::StationAdd(id, track) => {
                 let title = track.title.clone();
-                if let Some(r) = self.saved_radios.iter_mut().find(|r| r.id == id) {
-                    let is_seed = r.toggle_seed(track);
-                    self.save_radios();
-                    self.toast(if is_seed {
-                        format!("Pinned \"{title}\" to Vibe Anchors")
-                    } else {
-                        format!("Moved \"{title}\" out of Vibe Anchors")
-                    });
+                if let Some(s) = self.stations.iter_mut().find(|s| s.id == id) {
+                    let added = s.add_seed(track);
+                    let name = s.name.clone();
+                    self.save_stations();
+                    if added {
+                        self.repick(&id);
+                    }
+                    self.toast(if added { format!("\"{title}\" now shapes {name}") } else { format!("\"{title}\" already shapes {name}") });
                 }
             }
-            Action::BlockFromVibeRadio(id, track_id) => {
-                if let Some(r) = self.saved_radios.iter_mut().find(|r| r.id == id) {
-                    r.block_track(&track_id);
-                    self.save_radios();
-                    self.toast("Removed from this Vibe Radio");
-                }
-            }
-            Action::RenameVibeRadio(id, name) => {
-                let clean = name.trim().to_owned();
-                if !clean.is_empty()
-                    && let Some(r) = self.saved_radios.iter_mut().find(|r| r.id == id)
+            Action::StationRemove(id, track_id) => {
+                if let Some(s) = self.stations.iter_mut().find(|s| s.id == id)
+                    && s.remove_seed(&track_id)
                 {
-                    r.name = clean;
-                    self.save_radios();
+                    self.save_stations();
+                    self.repick(&id);
                 }
-                self.radio_rename = None;
             }
-            Action::DeleteVibeRadio(id) => {
-                self.saved_radios.retain(|r| r.id != id);
-                self.save_radios();
-                if self.active_vibe_radio.as_deref() == Some(id.as_str()) {
-                    self.active_vibe_radio = None;
+            Action::StationBlock(id, track_id) => {
+                if let Some(s) = self.stations.iter_mut().find(|s| s.id == id) {
+                    s.block(&track_id);
+                    self.save_stations();
+                    // Nor later in this queue.
+                    if self.active_station.as_deref() == Some(id.as_str())
+                        && let Some(cur) = self.queue.index
+                        && let Some(i) = self.queue.tracks.iter().skip(cur + 1).position(|t| t.id == track_id)
+                    {
+                        self.queue.remove(cur + 1 + i);
+                    }
+                    self.toast("This station won't play it again");
+                }
+            }
+            Action::RenameStation(id, name) => {
+                let name = name.trim();
+                if !name.is_empty()
+                    && let Some(s) = self.stations.iter_mut().find(|s| s.id == id)
+                {
+                    s.name = name.to_owned();
+                    self.save_stations();
+                }
+                self.station_rename = None;
+            }
+            Action::DeleteStation(id) => {
+                self.stations.retain(|s| s.id != id);
+                self.save_stations();
+                if self.active_station.as_deref() == Some(id.as_str()) {
+                    self.active_station = None;
                 }
                 if matches!(&self.page, Page::Radio(pid) if pid == &id) {
                     self.go(Page::Home);
                 }
-                self.toast("Deleted Vibe Radio");
+                self.toast("Station deleted");
             }
             Action::ConnectHandoffToPhone => {
                 let tracks: Vec<crate::connect::ConnectTrack> = self
@@ -435,6 +444,8 @@ impl App {
             }
             Action::PlayMatchedFirst(src, hit) => {
                 self.queue_source = src;
+                self.active_station = None;
+                self.station_pending = None;
                 if self.queue.replace(vec![hit], 0, None) {
                     self.play_pending = None;
                     self.radio_pending = false;

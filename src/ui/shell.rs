@@ -337,6 +337,8 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     let sep_y = line.center().y;
     ui.add_space(8.0 - 2.0 * t);
 
+    super::station::sidebar(app, ui, t, a);
+
     // Playlists that appeared since the order was last changed join it at the end, so a
     // drag can place any of them.
     if let Some(l) = &app.library {
@@ -498,39 +500,6 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     if resp.clicked() {
                         app.actions.push(Action::NewPlaylist(Vec::new()));
                     }
-                }
-            }
-            let accent = app.accent_color();
-            for r in &app.saved_radios {
-                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
-                if !ui.is_rect_visible(rect) {
-                    continue;
-                }
-                let resp = named(resp, &r.name).on_hover_cursor(egui::CursorIcon::PointingHand);
-                let resp = if collapsed { resp.on_hover_text(&r.name) } else { resp };
-                let selected = app.page == Page::Radio(r.id.clone());
-                let playing_this = app.active_vibe_radio.as_deref() == Some(r.id.as_str());
-                let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
-                if selected || h > 0.0 {
-                    ui.painter().rect_filled(rect, 8.0, theme::glass(if selected { 0.10 } else { 0.06 * h }));
-                }
-                let art_r = Rect::from_min_size(pos2(rect.left() + 8.0, rect.center().y - 17.0), Vec2::splat(34.0));
-                if r.thumbs.is_empty() {
-                    ui.painter().rect_filled(art_r, 6.0, theme::with_alpha(accent, 0.18));
-                    widgets::icon_at(ui, art_r.center(), icon::RADIO, 15.0, accent);
-                } else {
-                    paint_cover(ui, art_r, &r.thumbs, 6.0, 1.0);
-                }
-                if !collapsed {
-                    let tx = art_r.right() + 10.0;
-                    let tw = (rect.right() - tx - 8.0).max(20.0);
-                    let tcol = if playing_this { accent } else { theme::text() };
-                    text_at(ui, pos2(tx, rect.center().y - 15.0), &r.name, theme::semibold(13.0), tcol, tw);
-                    let sub = format!("Radio · {} anchors", r.seeds.len());
-                    text_at(ui, pos2(tx, rect.center().y + 2.0), &sub, theme::regular(11.5), theme::text_dim(), tw);
-                }
-                if resp.clicked() {
-                    app.actions.push(Action::Go(Page::Radio(r.id.clone())));
                 }
             }
             for c in &visible {
@@ -1838,7 +1807,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let bg_circle = Rect::from_center_size(pr.center(), Vec2::splat(38.0 * scale_factor));
     ui.painter().circle_filled(bg_circle.center(), bg_circle.width() / 2.0, theme::text());
 
-    let icon_c = theme::shade(0.95);
+    let icon_c = theme::on_text();
     let morph = theme::anim_bool(&ctx, "bar-play-morph", playing || app.buffering, 0.18);
     if app.buffering {
         let a = now as f32 * 6.0;
@@ -2286,7 +2255,29 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
     if !app.queue.tracks.is_empty() {
         let prev_auto = app.autoplay;
         ui.horizontal(|ui| {
+            if let Some(s) = app.active_station.as_ref().and_then(|id| app.stations.iter().find(|s| s.id == *id)) {
+                let label = egui::RichText::new(format!("Playing from {}", s.name)).font(theme::semibold(13.0)).color(theme::text_dim());
+                let resp = ui.add(egui::Label::new(label).truncate().sense(Sense::click())).on_hover_text("Open station").on_hover_cursor(egui::CursorIcon::PointingHand);
+                if resp.clicked() {
+                    app.actions.push(Action::Go(Page::Radio(s.id.clone())));
+                }
+                return;
+            }
             ui.checkbox(&mut app.autoplay, "Autoplay similar songs");
+            if app.autoplay && app.queue.radio_start.is_some() {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let resp = ui
+                        .add(egui::Label::new(egui::RichText::new("Save as station").font(theme::semibold(12.0)).color(theme::text_dim())).sense(Sense::click()))
+                        .on_hover_text("Keep this mix going any time, without saving every song")
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if resp.hovered() {
+                        ui.painter().hline(resp.rect.x_range(), resp.rect.bottom() - 1.0, egui::Stroke::new(1.0, theme::text_dim()));
+                    }
+                    if resp.clicked() {
+                        app.actions.push(Action::SaveAutoplay);
+                    }
+                });
+            }
         });
         if prev_auto && !app.autoplay {
             app.queue.clear_radio_tail();

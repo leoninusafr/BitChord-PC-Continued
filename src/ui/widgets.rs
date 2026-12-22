@@ -601,8 +601,7 @@ fn disc_at(ui: &Ui, center: Pos2, r: f32, url: &str, uv: Rect, angle: f32, tint:
     let Ok(egui::load::TexturePoll::Ready { texture }) = egui::Image::new(url).load_for_size(ui.ctx(), Vec2::splat(r * 2.0)) else { return false };
     let (uc, uh) = (uv.center(), uv.width() / 2.0);
     let mut mesh = egui::Mesh::with_texture(texture.id);
-    mesh.colored_vertex(center, tint);
-    mesh.vertices[0].uv = uc;
+    mesh.vertices.push(egui::epaint::Vertex { pos: center, uv: uc, color: tint });
     let n = 96;
     for i in 0..=n {
         let a = i as f32 / n as f32 * std::f32::consts::TAU;
@@ -939,11 +938,11 @@ pub fn song_menu(ui: &mut Ui, t: &Track, liked: bool, remove: Option<usize>, que
     if menu_action(ui, Some(icon::LIST_MUSIC), "View queue") {
         acts.push(Action::ViewQueue);
     }
-    if menu_action(ui, Some(icon::RADIO), "Start radio") {
+    if menu_action(ui, Some(icon::PLAY), "Start radio") {
         acts.push(Action::Radio(t.clone()));
     }
-    if menu_action(ui, Some(icon::SPARKLES), "Save as Vibe Radio") {
-        acts.push(Action::SaveVibeRadio(t.clone()));
+    if menu_action(ui, Some(icon::RADIO), "Add to station") {
+        acts.push(Action::AddToStation(t.clone()));
     }
     ui.add_space(3.0);
 }
@@ -977,6 +976,13 @@ pub fn song_actions(ui: &mut Ui, t: &Track, liked: bool, remove: Option<usize>, 
             }
         }
     }
+}
+
+/// Whether the window is the one in use. When it isn't, decoration stands still: every
+/// frame costs the whole UI. (`YTM_WATCHED`: test runs, which never have the focus.)
+pub fn watched(ctx: &egui::Context) -> bool {
+    static ALWAYS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("YTM_WATCHED").is_some());
+    *ALWAYS || ctx.input(|i| i.focused)
 }
 
 /// Soft drop shadow under a rounded rect (e.g. artwork).

@@ -25,6 +25,7 @@ mod playback;
 mod queue;
 mod responses;
 mod shell;
+mod station;
 mod titlebar;
 pub use titlebar::{custom as custom_titlebar, set_hwnd as set_titlebar_hwnd};
 mod transfer;
@@ -204,22 +205,26 @@ pub enum Action {
     ConnectEvent(crate::connect::ConnectEvent),
     /// Hand off current PC playback/queue to the connected BitChord phone
     ConnectHandoffToPhone,
-    /// Save a Vibe Radio from a track (and current radio history if active)
-    SaveVibeRadio(Track),
-    /// Start or shuffle a saved Vibe Radio by ID
-    PlayVibeRadio(String, bool),
-    /// Toggle a track as a pinned Vibe Anchor (`✨`) inside a saved Vibe Radio
-    ToggleVibeSeed(String, Track),
-    /// Exclude a track from a saved Vibe Radio ("Not this vibe")
-    BlockFromVibeRadio(String, String),
-    /// Rename a saved Vibe Radio
-    RenameVibeRadio(String, String),
-    /// Delete a saved Vibe Radio
-    DeleteVibeRadio(String),
+    /// Ask which station a song should steer (or make a new one of it).
+    AddToStation(Track),
+    /// A new station based on a song.
+    NewStation(Track),
+    /// Save the autoplay that's running as a station.
+    SaveAutoplay,
+    PlayStation(String),
+    /// Let a song help set a station's style.
+    StationAdd(String, Track),
+    /// Take a song out of the ones that set a station's style (station, song).
+    StationRemove(String, String),
+    /// Never play a song on a station again (station, song).
+    StationBlock(String, String),
+    RenameStation(String, String),
+    DeleteStation(String),
 }
 
 enum Dialog {
     PickPlaylist(Vec<Track>),
+    PickStation(Track),
     NewPlaylist { title: String, tracks: Vec<Track> },
     EditPlaylist { id: String, title: String, description: String, privacy: Option<String> },
     ConfirmDelete { id: String, title: String },
@@ -591,10 +596,18 @@ pub struct App {
     pub settings_search: String,
     pub devices_show_qr: bool,
     pub show_karaoke_button: bool,
-    pub saved_radios: Vec<crate::radio::SavedRadio>,
-    pub active_vibe_radio: Option<String>,
-    pub vibe_radio_pending: Option<(String, bool)>,
-    pub radio_rename: Option<(String, String)>,
+    pub stations: Vec<crate::radio::Station>,
+    /// The station the queue plays from.
+    pub active_station: Option<String>,
+    /// Songs asked for: the station, whether it starts with them (or carries on), and the
+    /// number of the ask, so an answer to an older one is dropped.
+    pub station_pending: Option<(String, bool, u64)>,
+    station_asks: u64,
+    /// The queue's songs a station picked, which it may pick anew (not ones added by hand).
+    station_picked: HashSet<String>,
+    pub station_rename: Option<(String, String)>,
+    /// The station page's song search, while it's open.
+    station_search: Option<station::Search>,
     pub pending_playlist_thumbs: Option<Vec<crate::model::Thumb>>,
     pub karaoke: f32,
     pub sleep_until: Option<f64>,
@@ -733,12 +746,16 @@ impl App {
         let get = |k: &str| storage.and_then(|s| s.get_string(k));
         // Dev hook: YTM_FONT=<font name> tries a font without saving it.
         theme::set_font_choice(&dev_var("YTM_FONT").map(str::to_owned).or_else(|| get("font")).unwrap_or_default());
-        let discord_enabled = get("discord_enabled").is_none_or(|v| v == "1");
+        // Background test runs don't show on the user's Discord, nor take over their shortcuts.
+        let test_run = std::env::var_os("YTM_BACKGROUND").is_some();
+        let discord_enabled = !test_run && get("discord_enabled").is_none_or(|v| v == "1");
         let app_icon = crate::appicon::load(backend.data_dir());
         let wgpu_renderer = crate::renderer::load(backend.data_dir()) == crate::renderer::Renderer::Wgpu;
         // Updates reinstall the shortcuts with the classic icon: always put ours back,
         // and keep the Start menu link pointing at this exe.
-        crate::appicon::sync_shortcuts(app_icon, backend.data_dir());
+        if !test_run {
+            crate::appicon::sync_shortcuts(app_icon, backend.data_dir());
+        }
         crate::downloads::init(backend.data_dir(), &get("download_dir").unwrap_or_default());
         crate::lastfm::init(backend.data_dir());
         crate::listenbrainz::init(backend.data_dir());
@@ -772,7 +789,7 @@ impl App {
                 b.wake();
             })
         };
-        let saved_radios = crate::radio::load_all(backend.data_dir());
+        let stations = crate::radio::load_all(backend.data_dir());
         let mut app = Self {
             backend,
             audio,
@@ -981,10 +998,13 @@ impl App {
             settings_search: String::new(),
             devices_show_qr: false,
             show_karaoke_button: get("show_karaoke_button").is_some_and(|v| v == "1"),
-            saved_radios,
-            active_vibe_radio: None,
-            vibe_radio_pending: None,
-            radio_rename: None,
+            stations,
+            active_station: None,
+            station_pending: None,
+            station_asks: 0,
+            station_picked: HashSet::new(),
+            station_rename: None,
+            station_search: None,
             pending_playlist_thumbs: None,
             karaoke: 0.0,
             sleep_until: None,
@@ -1055,10 +1075,15 @@ impl App {
             Ok("settings") => app.go(Page::Settings),
             Ok("transfer") => app.go(Page::Transfer),
             Ok("jam") => app.go(Page::Jam),
+            Ok(p) if p.starts_with("radio:") => app.go(Page::Radio(p.to_owned())),
             Ok(p) if p.starts_with("album:") => app.go(Page::Album(p[6..].to_owned())),
             Ok(p) if p.starts_with("artist:") => app.go(Page::Artist(p[7..].to_owned())),
             Ok(p) if p.starts_with("playlist:") => app.go(Page::Playlist(p[9..].to_owned())),
             _ => {}
+        }
+        // YTM_STATION=<id> starts a saved station.
+        if let Ok(id) = std::env::var("YTM_STATION") {
+            app.request_station(&id, true);
         }
         // YTM_UPLOAD=<file> uploads that file as if it had been picked.
         if let Some(f) = std::env::var_os("YTM_UPLOAD") {
@@ -1441,7 +1466,10 @@ impl App {
     }
 
     fn accent_color(&self) -> Color32 {
-        self.accent_curr
+        let c = self.accent_curr;
+        // A pale cover's accent would vanish on a light page.
+        let luma = 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
+        if theme::light() && luma > 115.0 { theme::lerp_color(Color32::BLACK, c, 115.0 / luma) } else { c }
     }
 
     /// Whether pages draw light: only the ytm-rs theme has a light mode, and it follows
@@ -1737,7 +1765,9 @@ impl eframe::App for App {
         if self.accent_curr != target_accent {
             let dt = ctx.input(|i| i.stable_dt).min(0.1);
             let factor = (dt * 8.0).min(1.0);
-            self.accent_curr = theme::lerp_color(self.accent_curr, target_accent, factor);
+            let next = theme::lerp_color(self.accent_curr, target_accent, factor);
+            // The last steps round to nothing: land there, or this asks for frames forever.
+            self.accent_curr = if next == self.accent_curr { target_accent } else { next };
             ctx.request_repaint();
         }
 
@@ -1940,10 +1970,10 @@ impl eframe::App for App {
             }
         } else if self.np_open && playing && !self.mini.busy() {
             ctx.request_repaint_after(Duration::from_millis(33));
-        } else if playing && widgets::equalizer_shown(ctx) {
-            // The playing row's bars need a steady, full rate to read as smooth.
-            ctx.request_repaint_after(Duration::from_millis(16));
-        } else if playing && self.anim_bg && shell::pages_bg_moves(self.look()) {
+        } else if playing && widgets::watched(ctx) && widgets::equalizer_shown(ctx) {
+            // The playing row's bars need a steady rate to read as smooth.
+            ctx.request_repaint_after(Duration::from_millis(33));
+        } else if playing && self.anim_bg && widgets::watched(ctx) && shell::pages_bg_moves(self.look()) {
             ctx.request_repaint_after(Duration::from_millis(66));
         } else if playing || self.buffering {
             ctx.request_repaint_after(Duration::from_millis(250));
@@ -2434,6 +2464,8 @@ struct Session {
     /// The song version that was playing for the current music video: the position is its.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     playing_as: Option<Track>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    station: Option<String>,
 }
 
 /// The song version playing in place of the music video `listed`, in play `generation`.

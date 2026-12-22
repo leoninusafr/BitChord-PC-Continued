@@ -183,12 +183,20 @@ impl App {
 
     /// `fill`: the queue is a playlist still coming in, and its other songs follow.
     pub(super) fn play_list_filling(&mut self, tracks: Vec<Track>, start: usize, fill: Option<QueueFill>) {
-        let single_auto = tracks.len() == 1 && fill.is_none() && self.autoplay;
+        self.play_from(tracks, start, fill, None);
+    }
+
+    /// `station`: the station the songs are from, which then keeps the queue going. Anything
+    /// else that plays leaves the last station behind.
+    pub(super) fn play_from(&mut self, tracks: Vec<Track>, start: usize, fill: Option<QueueFill>, station: Option<String>) {
+        let single_auto = tracks.len() == 1 && fill.is_none() && self.autoplay && station.is_none();
         if !self.queue.replace(tracks, start, fill) {
             return;
         }
         // Whatever was about to play doesn't.
         self.play_pending = None;
+        self.station_pending = None;
+        self.active_station = station;
         self.radio_pending = false;
         self.play_current();
         if single_auto && let Some(t) = self.queue.current().cloned() {
@@ -209,6 +217,7 @@ impl App {
         self.audio.status.position_ms.store(s.position_ms, Ordering::Relaxed);
         self.resume_at = Some(Duration::from_millis(s.position_ms));
         self.listened_at = s.listened_at;
+        self.active_station = s.station.filter(|id| self.stations.iter().any(|st| st.id == *id));
         self.request_art();
         self.backend.request(Req::Lyrics(shown));
     }
@@ -241,6 +250,8 @@ impl App {
         }
         log::info!("picking up {} from another device ({} in its queue)", track.id, q.tracks.len());
         self.queue.adopt(q.tracks, q.index);
+        self.active_station = None;
+        self.station_pending = None;
         // Not a new play: an old song version mustn't come back with its video.
         self.playing_as = None;
         self.queue_source = None;
@@ -264,6 +275,7 @@ impl App {
             duration_ms: self.audio.status.duration_ms.load(Ordering::Relaxed),
             listened_at: if self.playing() { unix_now() } else { self.listened_at },
             playing_as: self.playing_as().cloned(),
+            station: self.active_station.clone(),
         })
         .ok()
     }
@@ -350,11 +362,11 @@ impl App {
             m.set_playing(true);
         }
         if report
-            && let Some(rid) = self.active_vibe_radio.clone()
-            && let Some(r) = self.saved_radios.iter_mut().find(|r| r.id == rid)
+            && let Some(id) = self.active_station.clone()
+            && let Some(s) = self.stations.iter_mut().find(|s| s.id == id)
         {
-            r.record_play(&track);
-            self.save_radios();
+            s.record_play(&track);
+            self.save_stations();
         }
         self.top_up();
     }
@@ -387,13 +399,11 @@ impl App {
     /// Keep the queue topped up so autoplay never stalls at the end; a playlist still
     /// coming in goes first.
     pub(super) fn top_up(&mut self) {
-        if let Some(rid) = self.active_vibe_radio.clone()
-            && self.vibe_radio_pending.is_none()
-            && !self.jam.guest()
-            && let Some(idx) = self.queue.index
-            && self.queue.tracks.len().saturating_sub(idx) <= 6
-        {
-            self.request_vibe_radio(&rid, true, false);
+        if let Some(id) = self.active_station.clone() {
+            let left = self.queue.index.map_or(0, |i| self.queue.tracks.len().saturating_sub(i));
+            if self.station_pending.is_none() && !self.jam.guest() && self.queue.index.is_some() && left <= 6 {
+                self.request_station(&id, false);
+            }
             return;
         }
         if self.autoplay && !self.radio_pending && !self.spotify_matching && !self.jam.guest() && self.queue.fill.is_none() && self.queue.at_end()
@@ -402,23 +412,6 @@ impl App {
             self.radio_pending = true;
             self.backend.request(Req::Radio { song_of: self.song_of(&t), seed: t.id });
         }
-    }
-
-    pub(super) fn save_radios(&self) {
-        crate::radio::save_all(self.backend.data_dir(), &self.saved_radios);
-    }
-
-    pub(super) fn request_vibe_radio(&mut self, radio_id: &str, append: bool, shuffle: bool) {
-        let Some(r) = self.saved_radios.iter().find(|r| r.id == radio_id).cloned() else { return };
-        let exclude: std::collections::HashSet<String> = self.queue.tracks.iter().map(|t| t.id.clone()).collect();
-        self.vibe_radio_pending = Some((radio_id.to_owned(), shuffle));
-        self.backend.request(Req::VibeRadio {
-            radio_id: r.id,
-            seeds: r.seeds,
-            blocked: r.blocked_ids,
-            exclude,
-            append,
-        });
     }
 
     pub(crate) fn set_crossfade(&self) {

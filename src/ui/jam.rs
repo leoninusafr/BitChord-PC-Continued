@@ -442,6 +442,8 @@ fn apply_state(app: &mut App, state: RoomState, at: Instant) {
     app.jam.by = state.by;
     app.jam.owner = state.owner;
     app.queue_source = None;
+    app.active_station = None;
+    app.station_pending = None;
     app.queue.fill = None;
     app.play_pending = None;
     if state.queue.is_empty() {

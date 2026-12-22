@@ -2,7 +2,7 @@
 ; Generates a clean, modern installer with 1-click complete residue-free uninstall
 
 !define PRODUCT_NAME "BitChord"
-!define PRODUCT_VERSION "2.4.12"
+!define PRODUCT_VERSION "2.5.0"
 !define PRODUCT_PUBLISHER "leoninusafr"
 !define PRODUCT_WEB_SITE "https://github.com/leoninusafr/BitChord-PC-Continued"
 !define PRODUCT_EXE "bitchord.exe"
@@ -12,8 +12,12 @@
   !define BIN_DIR "..\target\x86_64-pc-windows-gnu\release"
 !endif
 
-; Target amd64-unicode
-Target amd64-unicode
+; The installer's own architecture (the app is 64-bit either way). NSIS for Windows only
+; ships 32-bit stubs: makensis /DSTUB=x86-unicode bitchord.nsi
+!ifndef STUB
+  !define STUB amd64-unicode
+!endif
+Target ${STUB}
 
 ; Compression
 SetCompressor /SOLID lzma

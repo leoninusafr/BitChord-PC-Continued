@@ -27,6 +27,7 @@ impl App {
         let mut done = false;
         let heading = match &dialog {
             Dialog::PickPlaylist(_) => "Add to playlist",
+            Dialog::PickStation(_) => "Add to station",
             Dialog::NewPlaylist { .. } => "New playlist",
             Dialog::EditPlaylist { .. } => "Edit playlist",
             Dialog::ConfirmDelete { .. } => "Delete playlist",
@@ -81,6 +82,25 @@ impl App {
                                     }
                                 }
                             });
+                    }
+                    Dialog::PickStation(track) => {
+                        ui.label(egui::RichText::new("The station will play more songs like this one.").font(theme::regular(13.5)).color(theme::text_dim()));
+                        ui.add_space(12.0);
+                        if dialog_row(ui, None, Some(theme::icon::RADIO), "New station") {
+                            self.actions.push(Action::NewStation(track.clone()));
+                            done = true;
+                        }
+                        ui.add_space(6.0);
+                        pages::divider(ui);
+                        ui.add_space(6.0);
+                        egui::ScrollArea::vertical().id_salt("pick-station-scroll").max_height((ctx.content_rect().height() - 260.0).clamp(160.0, 420.0)).auto_shrink([false, true]).show(ui, |ui| {
+                            for s in &self.stations {
+                                if dialog_row(ui, Some(&s.thumbs), None, &s.name) {
+                                    self.actions.push(Action::StationAdd(s.id.clone(), track.clone()));
+                                    done = true;
+                                }
+                            }
+                        });
                     }
                     Dialog::NewPlaylist { title, tracks } => {
                         let name = text_field(ui, "Name", title, false, "My playlist");
