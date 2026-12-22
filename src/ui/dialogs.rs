@@ -95,7 +95,7 @@ impl App {
                         ui.add_space(6.0);
                         egui::ScrollArea::vertical().id_salt("pick-station-scroll").max_height((ctx.content_rect().height() - 260.0).clamp(160.0, 420.0)).auto_shrink([false, true]).show(ui, |ui| {
                             for s in &self.stations {
-                                if dialog_row(ui, Some(&s.thumbs), None, &s.name) {
+                                if dialog_row_with(ui, &s.name, |ui, art| super::station::emblem(ui, art.center(), art.width() / 2.0, s, 0.0)) {
                                     self.actions.push(Action::StationAdd(s.id.clone(), track.clone()));
                                     done = true;
                                 }
@@ -304,20 +304,25 @@ fn done_button(ui: &mut Ui) -> bool {
 
 /// A playlist (or "New playlist") row in the Add to playlist dialog.
 fn dialog_row(ui: &mut Ui, thumbs: Option<&[crate::model::Thumb]>, glyph: Option<char>, label: &str) -> bool {
-    use egui::{Sense, pos2, vec2};
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
-    let resp = widgets::named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
-    if h > 0.0 { ui.painter().rect_filled(rect, 10.0, theme::glass(0.08 * h)); }
-    let art = egui::Rect::from_center_size(pos2(rect.left() + 28.0, rect.center().y), vec2(40.0, 40.0));
-    match (thumbs, glyph) {
+    dialog_row_with(ui, label, |ui, art| match (thumbs, glyph) {
         (Some(t), _) => widgets::paint_cover(ui, art, t, 6.0, 1.0),
         (None, Some(g)) => {
             ui.painter().rect_filled(art, 6.0, theme::glass(0.1));
             widgets::icon_at(ui, art.center(), g, 18.0, theme::text());
         }
         _ => {}
-    }
+    })
+}
+
+/// A row with whatever `draw` puts in the square at its start.
+fn dialog_row_with(ui: &mut Ui, label: &str, draw: impl FnOnce(&Ui, egui::Rect)) -> bool {
+    use egui::{Sense, pos2, vec2};
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
+    let resp = widgets::named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
+    if h > 0.0 { ui.painter().rect_filled(rect, 10.0, theme::glass(0.08 * h)); }
+    let art = egui::Rect::from_center_size(pos2(rect.left() + 28.0, rect.center().y), vec2(40.0, 40.0));
+    draw(ui, art);
     let x = art.right() + 14.0;
     widgets::text_at(ui, pos2(x, rect.center().y - 9.0), label, theme::semibold(14.0), theme::text(), rect.right() - x - 10.0);
     resp.clicked()

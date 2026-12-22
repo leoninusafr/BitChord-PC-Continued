@@ -588,8 +588,16 @@ pub fn paint_disc(ui: &Ui, site: egui::Id, center: Pos2, r: f32, thumbs: &[Thumb
     ui.painter().circle_filled(center, r, theme::glass(0.07));
     let px = fetch_px(px);
     let Some(t) = pick_thumb(thumbs, px.min(544)) else { return };
-    let url = steady_url(ui.ctx(), &t.url, px);
-    let ready = matches!(egui::Image::new(&url).load_for_size(ui.ctx(), Vec2::splat(r * 2.0)), Ok(egui::load::TexturePoll::Ready { .. }));
+    let mut url = steady_url(ui.ctx(), &t.url, px);
+    let loaded = |url: &str| matches!(egui::Image::new(url).load_for_size(ui.ctx(), Vec2::splat(r * 2.0)), Ok(egui::load::TexturePoll::Ready { .. }));
+    let mut ready = loaded(&url);
+    if !ready && px > 120 {
+        // The small one until the sharp one is here, or for good if that never comes.
+        let small = sized(&t.url, 120);
+        if loaded(&small) {
+            (url, ready) = (small, true);
+        }
+    }
     let uv = t.square_uv();
     dissolve(ui, site, &url, uv, ready, &mut |u, uv, a| {
         disc_at(ui, center, r, u, uv, angle, tint.gamma_multiply(a));
@@ -867,6 +875,16 @@ pub fn menu_action(ui: &mut Ui, glyph: Option<char>, label: &str) -> bool {
         None => {
             ui.painter().text(at, Align2::CENTER_CENTER, "↗", theme::semibold(17.0), color);
         }
+    })
+}
+
+/// A menu row marked with a pencil.
+pub fn menu_action_pencil(ui: &mut Ui, label: &str) -> bool {
+    menu_row(ui, label, |ui, at, color| {
+        let p = |x: f32, y: f32| at + vec2(x, y);
+        let stroke = egui::Stroke::new(1.5, color);
+        ui.painter().add(egui::Shape::closed_line(vec![p(-6.5, 6.5), p(-5.5, 2.6), p(3.2, -6.1), p(6.1, -3.2), p(-2.6, 5.5)], stroke));
+        ui.painter().line_segment([p(0.9, -3.8), p(3.8, -0.9)], stroke);
     })
 }
 

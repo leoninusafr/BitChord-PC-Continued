@@ -586,6 +586,10 @@ impl App {
             picks_loading: false,
             picks_expanded: false,
         });
+        self.listen_again = None;
+        if self.backend.is_logged_in() && self.history.is_none() {
+            self.backend.request(Req::History);
+        }
         self.home_loading = false;
         self.home_retries = 0;
         self.home_retry_at = None;
@@ -708,6 +712,7 @@ impl App {
         self.account_avatar = None;
         self.sidebar_cache = None;
         self.library = None;
+        self.listen_again = None;
         self.history = None;
         self.uploads = None;
         // Your own playlists show differently (and private ones not at all) to another

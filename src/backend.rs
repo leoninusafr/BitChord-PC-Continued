@@ -961,7 +961,6 @@ impl Backend {
                         from
                     };
                     let chosen = few(seeds.clone(), 5);
-                    let opener = chosen.first().filter(|_| start).cloned();
                     let mut radios = self.radios(chosen, me).await;
                     let mut tracks = crate::radio::pick_songs(&radios, &seeds, &blocked, &queued, &recent);
                     if tracks.iter().filter(|t| !recent.contains(&t.id)).count() < crate::radio::ENOUGH {
@@ -972,8 +971,13 @@ impl Backend {
                         tracks = crate::radio::pick_songs(&radios, &seeds, &blocked, &queued, &recent);
                     }
                     tracks.truncate(40);
-                    if let Some(t) = opener.filter(|_| !tracks.is_empty()) {
-                        tracks.insert(0, t);
+                    // It opens with something new. Now and then one of the songs that shape it
+                    // comes by a little later.
+                    if start && turn % 2 == 0 && tracks.len() > 8 && !seeds.is_empty() {
+                        let seed = seeds[turn / 2 % seeds.len()].clone();
+                        if !recent.contains(&seed.id) {
+                            tracks.insert(4 + turn % 5, seed);
+                        }
                     }
                     Resp::Station { ask, tracks }
                 }

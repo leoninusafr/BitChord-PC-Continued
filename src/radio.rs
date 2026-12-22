@@ -29,6 +29,29 @@ pub struct Station {
     pub thumbs: Vec<Thumb>,
     #[serde(default)]
     pub updated_at: u64,
+    /// Which colours its picture has (see `pick_colors`).
+    #[serde(default)]
+    pub colors: Option<u8>,
+}
+
+/// How many sets of colours there are for stations' pictures.
+pub const COLORS: u8 = 10;
+
+/// Give stations without colours the ones the fewest others have.
+pub fn pick_colors(stations: &mut [Station]) {
+    for i in 0..stations.len() {
+        if stations[i].colors.is_none() {
+            let used = |c: u8| stations.iter().filter(|s| s.colors == Some(c)).count();
+            stations[i].colors = (0..COLORS).min_by_key(|c| used(*c));
+        }
+    }
+}
+
+/// The song whatever its version or upload: "Midnight City (Remastered)" is "Midnight City".
+fn same_song(t: &Track) -> (String, String) {
+    let title = t.title.to_lowercase();
+    let short = title.split(['(', '[']).next().unwrap_or_default().split(" - ").next().unwrap_or_default().trim().to_owned();
+    (if short.is_empty() { title } else { short }, t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default())
 }
 
 impl Station {
@@ -44,6 +67,7 @@ impl Station {
             history,
             blocked_ids: HashSet::new(),
             updated_at: now.as_secs(),
+            colors: None,
         }
     }
 
@@ -119,6 +143,7 @@ pub fn load_all(data_dir: &Path) -> Vec<Station> {
     match serde_json::from_str::<Vec<Station>>(&json) {
         Ok(mut list) => {
             list.sort_by_key(|s| std::cmp::Reverse(s.updated_at));
+            pick_colors(&mut list);
             list
         }
         Err(e) => {
@@ -176,7 +201,9 @@ fn pick_songs_at(radios: &[Vec<Track>], seeds: &[Track], blocked: &HashSet<Strin
     }
     let mut ranked: Vec<(i32, &Track)> = scores.into_values().collect();
     ranked.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.id.cmp(&y.id)));
-    let mut left: Vec<&Track> = ranked.into_iter().map(|(_, t)| t).collect();
+    // One version of each song, and none of the ones that set the style.
+    let mut versions: HashSet<_> = seeds.iter().map(same_song).collect();
+    let mut left: Vec<&Track> = ranked.into_iter().map(|(_, t)| t).filter(|t| versions.insert(same_song(t))).collect();
     let mut picked: Vec<Track> = Vec::with_capacity(left.len());
     while !left.is_empty() {
         let last = picked.last().and_then(|t| t.artists.first()).map(|a| a.name.as_str());
@@ -220,6 +247,24 @@ mod tests {
         video.music_video = true;
         let radios = [vec![song("s", "S"), song("no", "N"), song("queued", "Q"), video, song("yes", "Y")]];
         assert_eq!(pick(&radios, &[song("s", "S")], &["no"], &["queued"], &[]), ["yes"]);
+    }
+
+    #[test]
+    fn other_versions_of_a_song_stay_out() {
+        let named = |id: &str, title: &str, artist: &str| Track { title: title.into(), ..song(id, artist) };
+        let radios = [vec![named("x", "Midnight City (Official Video)", "M83"), named("y", "Wait", "M83"), named("z", "Wait - Live", "M83"), named("w", "Midnight City", "Cover Band")]];
+        let mut got = pick(&radios, &[named("s", "Midnight City", "M83")], &[], &[], &[]);
+        got.sort();
+        assert_eq!(got, ["w", "y"]);
+    }
+
+    #[test]
+    fn stations_get_colors_of_their_own() {
+        let mut all: Vec<Station> = (0..12).map(|i| Station::new(song(&i.to_string(), "A"), vec![])).collect();
+        all[3].colors = Some(0);
+        pick_colors(&mut all);
+        let used: HashSet<_> = all.iter().take(COLORS as usize).map(|s| s.colors).collect();
+        assert_eq!((used.len(), all[3].colors), (COLORS as usize, Some(0)));
     }
 
     #[test]

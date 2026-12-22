@@ -72,6 +72,7 @@ impl App {
         let station = Station::new(seed, history);
         let id = station.id.clone();
         self.stations.insert(0, station);
+        crate::radio::pick_colors(&mut self.stations);
         self.save_stations();
         // One song is a start: the next thing to do is add a few more.
         self.station_search = Some(Search::new(&id));
@@ -169,24 +170,89 @@ pub(super) fn page(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     let tuning = app.station_search.as_ref().is_some_and(|x| x.station == s.id);
     let open_id = egui::Id::unique(("station-played", &s.id));
     let looking_back = !tuning && !s.history.is_empty() && ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false));
-    let w = if s.history.is_empty() { 110.0 } else { 230.0 };
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
-        ui.add_space(((ui.available_width() - w) / 2.0 - 10.0).max(0.0));
-        if widgets::chip(ui, "Tune", tuning).on_hover_text("Choose the songs that shape this station").clicked() {
-            app.station_search = (!tuning).then(|| Search::new(&s.id));
-        }
-        if !s.history.is_empty() && widgets::chip(ui, "Played", looking_back).on_hover_text("What this station has played").clicked() {
-            app.station_search = None;
-            ui.data_mut(|d| d.insert_temp(open_id, !looking_back));
-        }
-    });
+    let n = if s.history.is_empty() { 1.0 } else { 2.0 };
+    // Under the two steering buttons, on the same grid.
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
+    let left = row.center().x - (n * BUTTON_W + (n - 1.0) * BUTTON_GAP) / 2.0;
+    let slot = |i: f32| Rect::from_min_size(pos2(left + i * (BUTTON_W + BUTTON_GAP), row.top()), vec2(BUTTON_W, 38.0));
+    let shaped = format!("Shaped by {} song{}", s.seeds.len(), if s.seeds.len() == 1 { "" } else { "s" });
+    if fold(ui, slot(0.0), "tune", &shaped, tuning).on_hover_text("See, add or remove the songs that set this station's sound").clicked() {
+        app.station_search = (!tuning).then(|| Search::new(&s.id));
+    }
+    let mut opened = false;
+    if n > 1.0 && fold(ui, slot(1.0), "played", "Played before", looking_back).on_hover_text("What this station has played").clicked() {
+        app.station_search = None;
+        ui.data_mut(|d| d.insert_temp(open_id, !looking_back));
+        opened = !looking_back;
+    }
     ui.add_space(22.0);
+    if opened {
+        ui.scroll_to_rect(Rect::from_min_size(ui.cursor().min, vec2(10.0, 260.0)), Some(egui::Align::BOTTOM));
+    }
     if tuning {
         shaped_by(app, ui, &s, now);
     } else if looking_back {
         played(app, ui, &s, now);
     }
+}
+
+/// The buttons under the record.
+const BUTTON_W: f32 = 176.0;
+const BUTTON_GAP: f32 = 10.0;
+
+/// A button that folds something out below it, with an arrow that says so.
+fn fold(ui: &Ui, rect: Rect, key: &str, label: &str, open: bool) -> egui::Response {
+    let resp = named(ui.interact(rect, ui.scope_id().with(("fold", key)), Sense::click()), label).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered() || open, 0.15);
+    ui.painter().rect_filled(rect, rect.height() / 2.0, theme::glass(0.07 + 0.08 * h));
+    let color = theme::lerp_color(theme::text_dim(), theme::text(), h);
+    let g = widgets::galley(ui, label, theme::semibold(13.5), color, rect.width() - 44.0);
+    let x = rect.center().x - (g.size().x + 20.0) / 2.0;
+    let end = x + g.size().x + 13.0;
+    ui.painter().galley(pos2(x, rect.center().y - g.size().y / 2.0), g, color);
+    icon_at(ui, pos2(end, rect.center().y), if open { icon::CHEVRON_UP } else { icon::CHEVRON_DOWN }, 14.0, color);
+    resp
+}
+
+/// A station's own picture: a record in colours of its own, rather than one song's cover.
+pub(super) fn emblem(ui: &Ui, c: Pos2, r: f32, s: &Station, angle: f32) {
+    const COLORS: [[[u8; 3]; 3]; crate::radio::COLORS as usize] = [
+        [[255, 94, 98], [255, 175, 64], [148, 48, 160]],
+        [[38, 208, 206], [44, 92, 220], [128, 240, 170]],
+        [[170, 90, 255], [255, 88, 170], [70, 60, 200]],
+        [[255, 200, 60], [240, 90, 60], [255, 236, 150]],
+        [[60, 214, 120], [16, 120, 130], [210, 240, 90]],
+        [[90, 170, 255], [170, 110, 255], [120, 235, 255]],
+        [[255, 120, 180], [255, 190, 150], [190, 60, 130]],
+        [[250, 130, 60], [120, 40, 90], [255, 210, 120]],
+        [[120, 230, 220], [240, 150, 220], [90, 120, 240]],
+        [[230, 60, 90], [60, 50, 140], [255, 140, 110]],
+    ];
+    let look = s.colors.unwrap_or_default() as usize;
+    let colors = COLORS[look % COLORS.len()].map(|[r, g, b]| Color32::from_rgb(r, g, b));
+    let tilt = angle + look as f32 * 1.1;
+    let p = ui.painter();
+    // The colours sweep round it like light on vinyl.
+    const N: u32 = 60;
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(c, theme::lerp_color(colors[0], colors[1], 0.5));
+    for i in 0..=N {
+        let at = i as f32 / N as f32;
+        let (k, f) = ((at * 3.0) as usize % 3, (at * 3.0).fract());
+        mesh.colored_vertex(c + Vec2::angled(at * std::f32::consts::TAU + tilt) * (r - 0.5), theme::lerp_color(colors[k], colors[(k + 1) % 3], smooth(0.0, 1.0, f)));
+        if i > 0 {
+            mesh.add_triangle(0, i, i + 1);
+        }
+    }
+    p.add(egui::Shape::mesh(mesh));
+    // Over the mesh's hard edge, then the grooves and the hub.
+    let line = (r * 0.022).clamp(0.8, 2.4);
+    p.circle_stroke(c, r - 0.5, egui::Stroke::new(line.max(1.2), theme::lerp_color(colors[1], Color32::BLACK, 0.45)));
+    for g in [0.84, 0.69, 0.54] {
+        p.circle_stroke(c, r * g, egui::Stroke::new(line, Color32::from_black_alpha(46)));
+    }
+    p.circle_filled(c, r * 0.34, Color32::from_rgb(18, 17, 22));
+    p.circle_filled(c, r * 0.09, Color32::from_white_alpha(225));
 }
 
 fn smooth(from: f32, to: f32, x: f32) -> f32 {
@@ -329,9 +395,14 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) {
         }
         // Everything ahead rolls in, so it turns with its place on the lane.
         let angle = turn * 0.55 * near + (k as f32 + off) * 0.7 * (1.0 - near);
-        widgets::paint_disc(ui, id.with(("song", &t.id)), pos, radius, &t.thumbs, angle, Color32::WHITE.gamma_multiply(alpha), if k.abs() <= 1 { 360 } else { 120 });
-        p.circle_filled(pos, radius * 0.075, Color32::from_black_alpha((170.0 * alpha) as u8));
-        p.circle_stroke(pos, radius * 0.075, egui::Stroke::new(1.0, Color32::from_white_alpha((70.0 * alpha) as u8)));
+        if k == 0 && !on_air {
+            // Which song it opens with isn't decided yet.
+            emblem(ui, pos, radius, s, turn * 0.55);
+        } else {
+            widgets::paint_disc(ui, id.with(("song", &t.id)), pos, radius, &t.thumbs, angle, Color32::WHITE.gamma_multiply(alpha), if k.abs() <= 1 { 544 } else { 120 });
+            p.circle_filled(pos, radius * 0.075, Color32::from_black_alpha((170.0 * alpha) as u8));
+            p.circle_stroke(pos, radius * 0.075, egui::Stroke::new(1.0, Color32::from_white_alpha((70.0 * alpha) as u8)));
+        }
         if k == 0 {
             continue;
         }
@@ -422,22 +493,22 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) {
     };
     line(&cur.title, y, theme::bold(20.0), theme::text());
     line(&cur.artist_line(), y + 28.0, theme::regular(14.0), theme::text_dim());
-    let bar = Rect::from_center_size(pos2(c.x, y + 78.0), vec2(330.0, 38.0));
+    let bar = Rect::from_center_size(pos2(c.x, y + 78.0), vec2(2.0 * BUTTON_W + BUTTON_GAP, 38.0));
     ui.scope_builder(egui::UiBuilder::new().max_rect(bar).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
+        ui.spacing_mut().item_spacing.x = BUTTON_GAP;
         if s.is_seed(&cur.id) {
-            ui.add_space(60.0);
+            ui.add_space(60.0 + BUTTON_W - 160.0);
             icon_at(ui, ui.cursor().left_center() + vec2(8.0, 0.0), icon::CHECK, 16.0, accent);
             ui.add_space(24.0);
             ui.label(RichText::new("This song shapes the station").font(theme::semibold(13.5)).color(theme::text_dim()));
         } else {
-            if widgets::pill_min_w(ui, "Not for me", Some(icon::THUMBS_DOWN), false, 160.0).on_hover_text("Skip it and never play it here again").clicked() {
+            if widgets::pill_min_w(ui, "Not for me", Some(icon::THUMBS_DOWN), false, BUTTON_W).on_hover_text("Skip it and never play it here again").clicked() {
                 app.actions.push(Action::StationBlock(s.id.clone(), cur.id.clone()));
                 if at + 1 < songs.len() {
                     app.actions.push(Action::QueueJump(place + 1));
                 }
             }
-            if widgets::pill_min_w(ui, "More like this", Some(icon::RADIO), true, 160.0).on_hover_text("Let this song shape what comes next").clicked() {
+            if widgets::pill_min_w(ui, "More like this", Some(icon::RADIO), true, BUTTON_W).on_hover_text("Let this song shape what comes next").clicked() {
                 app.actions.push(Action::StationAdd(s.id.clone(), cur.clone()));
             }
         }
@@ -445,7 +516,7 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) {
 }
 
 fn menu(app: &mut App, ui: &mut Ui, s: &Station) {
-    if widgets::menu_action(ui, Some(icon::RADIO), "Rename") {
+    if widgets::menu_action_pencil(ui, "Rename") {
         app.station_rename = Some((s.id.clone(), s.name.clone()));
         app.actions.push(Action::Go(Page::Radio(s.id.clone())));
     }
@@ -660,7 +731,7 @@ pub(super) fn sidebar(app: &mut App, ui: &mut Ui, t: f32, a: f32) {
                 }
             }
             let art = Rect::from_center_size(pos2(cx, rect.center().y), Vec2::splat(32.0));
-            paint_cover(ui, art, &s.thumbs, 16.0, 1.0);
+            emblem(ui, art.center(), 16.0, s, 0.0);
             let play = named(ui.interact(art, resp.id.with("play"), Sense::click()), "Play station").on_hover_cursor(egui::CursorIcon::PointingHand);
             let over = h * (1.0 - t);
             let shade = if active { 0.45 } else { 0.45 * over };

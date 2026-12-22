@@ -22,6 +22,7 @@ mod downloads;
 mod hires;
 mod images;
 mod jam;
+mod listen_again;
 mod innertube;
 mod jsc;
 mod lastfm;

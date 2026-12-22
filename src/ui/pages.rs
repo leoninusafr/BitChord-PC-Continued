@@ -404,6 +404,21 @@ fn selection_bar(app: &mut App, ctx: &egui::Context, page: &Page, area: Rect) {
 
 // ------------------------------------------------------------------ home
 
+/// Put "Listen again" together once the likes, the history and the library are all here.
+fn fill_listen_again(app: &mut App) {
+    if app.listen_again.is_some() || app.receiving(super::LIKED_MUSIC) {
+        return;
+    }
+    let (Some(h), Some(lib), Some(history), Some(liked)) = (&app.home, &app.library, &app.history, app.opened(super::LIKED_MUSIC)) else { return };
+    let cards = h.shelves.iter().find_map(|s| match &s.kind {
+        ShelfKind::Cards(cards) if s.title == "Listen again" => Some(cards),
+        _ => None,
+    });
+    let Some(cards) = cards else { return };
+    let day = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400);
+    app.listen_again = Some(crate::listen_again::row(cards, &lib.playlists, &liked.c.tracks, history, day));
+}
+
 fn home(app: &mut App, ui: &mut Ui, now: f64) {
     page_title(ui, "Home");
     // A refresh keeps showing the current feed; the skeleton is only for an empty one.
@@ -412,6 +427,7 @@ fn home(app: &mut App, ui: &mut Ui, now: f64) {
         return;
     }
     let rows = Rows::new(app, now);
+    fill_listen_again(app);
     let Some(h) = &app.home else { return };
     if h.shelves.is_empty() {
         ui.add_space(40.0);
@@ -422,32 +438,18 @@ fn home(app: &mut App, ui: &mut Ui, now: f64) {
         let id = format!("home-{i}-{}", s.title);
         match &s.kind {
             ShelfKind::Cards(cards) => {
+                let again = s.title == "Listen again";
+                // Without your own playlists from the start; the rest joins once it has loaded.
+                let plain = (again && app.listen_again.is_none())
+                    .then(|| crate::listen_again::suggested(cards, app.library.as_ref().map_or(&[], |l| &l.playlists), app.history.as_deref().unwrap_or_default()));
+                let shown_cards: &[Card] = if again { app.listen_again.as_deref().or(plain.as_deref()).unwrap_or(cards) } else { cards };
+                if shown_cards.is_empty() {
+                    continue;
+                }
                 let (strap, thumb) = if s.title == "Listen again" { (None, None) } else { (s.strapline.as_deref(), s.strap_thumb.as_deref()) };
                 let (l, r) = shelf_header(ui, &s.title, strap, thumb, true);
                 let nudge = r as i32 - l as i32;
                 let tile = feed_tile(ui, true);
-                let mut mixed: Option<Vec<Card>> = None;
-                if s.title == "Listen again"
-                    && let Some(lib) = &app.library
-                    && !app.playlist_mru.is_empty()
-                {
-                    let mut recent_pls: Vec<Card> = Vec::new();
-                    for pid in app.playlist_mru.iter().take(6) {
-                        if let Some(c) = lib.playlists.iter().find(|p| matches!(&p.target, Target::Playlist(id) if id == pid))
-                            && !cards.iter().any(|existing| existing.target == c.target)
-                        {
-                            recent_pls.push(c.clone());
-                            if recent_pls.len() >= 4 {
-                                break;
-                            }
-                        }
-                    }
-                    if !recent_pls.is_empty() {
-                        recent_pls.extend(cards.iter().cloned());
-                        mixed = Some(recent_pls);
-                    }
-                }
-                let shown_cards: &[Card] = mixed.as_deref().unwrap_or(cards);
                 let acts = &mut app.actions;
                 let liked = &app.liked;
                 h_scroll(ui, &id, nudge, shown_cards.len(), tile, 20.0, |ui| {
@@ -1444,7 +1446,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                         ui.separator();
                     }
                     if owned {
-                        if widgets::menu_action(ui, Some(icon::MUSIC), "Edit playlist") {
+                        if widgets::menu_action_pencil(ui, "Edit playlist") {
                             acts.push(Action::EditPlaylist);
                         }
                         if widgets::menu_action(ui, Some(icon::USERS), "Collaborate") {

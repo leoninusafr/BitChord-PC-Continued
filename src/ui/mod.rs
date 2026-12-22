@@ -597,6 +597,8 @@ pub struct App {
     pub devices_show_qr: bool,
     pub show_karaoke_button: bool,
     pub stations: Vec<crate::radio::Station>,
+    /// Home's "Listen again" row, put together once per feed so playing doesn't reorder it.
+    listen_again: Option<Vec<crate::model::Card>>,
     /// The station the queue plays from.
     pub active_station: Option<String>,
     /// Songs asked for: the station, whether it starts with them (or carries on), and the
@@ -839,6 +841,7 @@ impl App {
             suggest_due: None,
             search_due: None,
             home: None,
+            listen_again: None,
             home_loading: true,
             home_retry_at: None,
             home_retries: 0,
