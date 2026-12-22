@@ -586,10 +586,27 @@ pub fn preload_cover(ctx: &egui::Context, thumbs: &[Thumb], px: u32) {
 #[allow(clippy::too_many_arguments)]
 pub fn paint_disc(ui: &Ui, site: egui::Id, center: Pos2, r: f32, thumbs: &[Thumb], angle: f32, tint: Color32, px: u32) {
     ui.painter().circle_filled(center, r, theme::glass(0.07));
+    let Some((url, uv, ready)) = disc_url(ui, thumbs, px) else { return };
+    // The first one here fades in when it has downloaded; later ones dissolve from it.
+    let once = site.with("disc-once");
+    let shown = ready || ui.ctx().data(|d| d.get_temp::<bool>(once)).unwrap_or(false);
+    ui.ctx().data_mut(|d| d.insert_temp(once, shown));
+    let come = theme::anim_bool(ui.ctx(), site.with("disc-in"), shown, 0.35);
+    dissolve(ui, site, &url, uv, ready, &mut |u, uv, a| {
+        disc_at(ui, center, r, u, uv, angle, tint.gamma_multiply(a * come));
+    });
+}
+
+/// Whether [`paint_disc`] has this cover, in any size.
+pub fn disc_ready(ui: &Ui, thumbs: &[Thumb], px: u32) -> bool {
+    disc_url(ui, thumbs, px).is_none_or(|(_, _, ready)| ready)
+}
+
+fn disc_url(ui: &Ui, thumbs: &[Thumb], px: u32) -> Option<(String, Rect, bool)> {
     let px = fetch_px(px);
-    let Some(t) = pick_thumb(thumbs, px.min(544)) else { return };
+    let t = pick_thumb(thumbs, px.min(544))?;
     let mut url = steady_url(ui.ctx(), &t.url, px);
-    let loaded = |url: &str| matches!(egui::Image::new(url).load_for_size(ui.ctx(), Vec2::splat(r * 2.0)), Ok(egui::load::TexturePoll::Ready { .. }));
+    let loaded = |url: &str| matches!(egui::Image::new(url).load_for_size(ui.ctx(), Vec2::splat(px as f32)), Ok(egui::load::TexturePoll::Ready { .. }));
     let mut ready = loaded(&url);
     if !ready && px > 120 {
         // The small one until the sharp one is here, or for good if that never comes.
@@ -598,10 +615,7 @@ pub fn paint_disc(ui: &Ui, site: egui::Id, center: Pos2, r: f32, thumbs: &[Thumb
             (url, ready) = (small, true);
         }
     }
-    let uv = t.square_uv();
-    dissolve(ui, site, &url, uv, ready, &mut |u, uv, a| {
-        disc_at(ui, center, r, u, uv, angle, tint.gamma_multiply(a));
-    });
+    Some((url, t.square_uv(), ready))
 }
 
 /// One disc, if its texture is ready; false while it downloads (the loader wakes the UI).
@@ -1001,6 +1015,14 @@ pub fn song_actions(ui: &mut Ui, t: &Track, liked: bool, remove: Option<usize>, 
 pub fn watched(ctx: &egui::Context) -> bool {
     static ALWAYS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("YTM_WATCHED").is_some());
     *ALWAYS || ctx.input(|i| i.focused)
+}
+
+/// Seconds since the last frame that asked with this id. For steady motion: egui's
+/// `stable_dt` is a guess unless every frame asks for the next at once.
+pub fn since_last(ctx: &egui::Context, id: egui::Id) -> f32 {
+    let now = ctx.input(|i| i.time);
+    let last = ctx.data_mut(|d| std::mem::replace(d.get_temp_mut_or(id, now), now));
+    ((now - last) as f32).clamp(0.0, 0.1)
 }
 
 /// Soft drop shadow under a rounded rect (e.g. artwork).

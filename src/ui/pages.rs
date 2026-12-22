@@ -62,6 +62,8 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
     let scroll_top_id = egui::Id::unique("page-scroll-top-req");
     if let Some(y) = super::dev_var("YTM_SCROLL").and_then(|v| v.parse::<f32>().ok()) {
         area = area.vertical_scroll_offset(y);
+    } else if std::mem::take(&mut app.page_fresh) {
+        area = area.vertical_scroll_offset(0.0);
     } else if ui.ctx().data_mut(|d| {
         let req = d.get_temp::<Option<Page>>(scroll_top_id).flatten();
         if req.as_ref() == Some(&page) {
@@ -415,8 +417,9 @@ fn fill_listen_again(app: &mut App) {
         _ => None,
     });
     let Some(cards) = cards else { return };
+    let own: Vec<Card> = lib.playlists.iter().filter(|c| !matches!(&c.target, Target::Playlist(id) if app.hidden_playlists.contains(id))).cloned().collect();
     let day = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400);
-    app.listen_again = Some(crate::listen_again::row(cards, &lib.playlists, &liked.c.tracks, history, day));
+    app.listen_again = Some(crate::listen_again::row(cards, &own, &app.playlist_mru, &liked.c.tracks, history, day));
 }
 
 fn home(app: &mut App, ui: &mut Ui, now: f64) {
@@ -439,9 +442,8 @@ fn home(app: &mut App, ui: &mut Ui, now: f64) {
         match &s.kind {
             ShelfKind::Cards(cards) => {
                 let again = s.title == "Listen again";
-                // Without your own playlists from the start; the rest joins once it has loaded.
-                let plain = (again && app.listen_again.is_none())
-                    .then(|| crate::listen_again::suggested(cards, app.library.as_ref().map_or(&[], |l| &l.playlists), app.history.as_deref().unwrap_or_default()));
+                // YouTube Music's own until the rest has loaded.
+                let plain = (again && app.listen_again.is_none()).then(|| crate::listen_again::suggested(cards));
                 let shown_cards: &[Card] = if again { app.listen_again.as_deref().or(plain.as_deref()).unwrap_or(cards) } else { cards };
                 if shown_cards.is_empty() {
                     continue;

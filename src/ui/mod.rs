@@ -599,6 +599,8 @@ pub struct App {
     pub stations: Vec<crate::radio::Station>,
     /// Home's "Listen again" row, put together once per feed so playing doesn't reorder it.
     listen_again: Option<Vec<crate::model::Card>>,
+    /// The page was just opened, so it starts at its top; going back returns to where it was.
+    page_fresh: bool,
     /// The station the queue plays from.
     pub active_station: Option<String>,
     /// Songs asked for: the station, whether it starts with them (or carries on), and the
@@ -842,6 +844,7 @@ impl App {
             search_due: None,
             home: None,
             listen_again: None,
+            page_fresh: true,
             home_loading: true,
             home_retry_at: None,
             home_retries: 0,
@@ -1172,6 +1175,7 @@ impl App {
         }
         // Leaving a page deloads its motion clips: no decoder keeps running unseen.
         self.apple_motion.clear();
+        self.page_fresh = true;
         let prev = std::mem::replace(&mut self.page, page);
         self.back.retain(|p| *p != prev);
         self.back.push(prev);
@@ -1450,14 +1454,8 @@ impl App {
         if self.accent != theme::RED {
             let c = self.accent;
             let luma = 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
-            // Prevent dark muddy blue/navy on dark background: lift to electric cyan
-            if c.b() > c.r() + 20 && c.b() > c.g() + 20 && luma < 145.0 {
-                return Color32::from_rgb(56, 189, 248); // #38BDF8 vibrant sky cyan
-            }
-            if luma < 100.0 {
-                return theme::lerp_color(c, Color32::WHITE, 0.40);
-            }
-            return c;
+            // Dark ones are lifted until they read on a dark page, in the hue the cover has.
+            return if luma < 120.0 { theme::lerp_color(c, Color32::WHITE, (120.0 - luma) / (255.0 - luma)) } else { c };
         }
 
         // Default: match mobile app (Spotify Green #1ED760 on Library/Spotify, else mobile signature #FA2D48)

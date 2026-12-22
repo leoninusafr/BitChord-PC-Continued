@@ -1894,7 +1894,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     let thick = 4.0 + 4.0 * focus;
     let line_r = Rect::from_min_max(pos2(sx0, sy - thick / 2.0), pos2(sx1, sy + thick / 2.0));
     let r_cap = (thick / 2.0).round() as u8;
-    ui.painter().rect_filled(line_r, thick / 2.0, Color32::from_white_alpha(38));
+    ui.painter().rect_filled(line_r, thick / 2.0, theme::glass(0.15));
 
     // Automix: the handoff window tints to the song's colour with its start ticked, so
     // the blend has a place it visibly begins at.
@@ -1930,7 +1930,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
 
     // Active played bar: rounded on the outer left edge, flat-cut at the current playback position
     if frac > 0.0 {
-        let fill = theme::lerp_color(Color32::from_white_alpha(175), Color32::from_white_alpha(245), focus);
+        let fill = theme::with_alpha(theme::text(), 0.69 + 0.27 * focus);
         let f_corners = if frac > 0.995 {
             egui::CornerRadius::same(r_cap)
         } else {
@@ -1941,7 +1941,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
 
     // Timestamps matching fullscreen view (elapsed on left, remaining -X:XX on right)
     if total > 0.0 {
-        let tc = theme::with_alpha(Color32::WHITE, 0.62);
+        let tc = theme::with_alpha(theme::text(), 0.62);
         let left_str = fmt_time(pos as u32);
         let g_left = widgets::galley(ui, &left_str, theme::semibold(11.0), tc, 60.0);
         ui.painter().galley(pos2(sx0 - 10.0 - g_left.size().x, sy - g_left.size().y / 2.0), g_left, tc);

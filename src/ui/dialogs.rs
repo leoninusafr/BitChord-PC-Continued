@@ -95,7 +95,7 @@ impl App {
                         ui.add_space(6.0);
                         egui::ScrollArea::vertical().id_salt("pick-station-scroll").max_height((ctx.content_rect().height() - 260.0).clamp(160.0, 420.0)).auto_shrink([false, true]).show(ui, |ui| {
                             for s in &self.stations {
-                                if dialog_row_with(ui, &s.name, |ui, art| super::station::emblem(ui, art.center(), art.width() / 2.0, s, 0.0)) {
+                                if dialog_row_with(ui, &s.name, |ui, art| super::station::emblem(ui, art.center(), art.width() / 2.0, s)) {
                                     self.actions.push(Action::StationAdd(s.id.clone(), track.clone()));
                                     done = true;
                                 }

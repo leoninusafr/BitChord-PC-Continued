@@ -371,7 +371,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
     let tint = Color32::from_gray((cs.brightness.clamp(0.1, 1.0) * 255.0) as u8);
     if round {
         if cs.shape == Shape::Record && app.playing() {
-            let dt = ui.input(|i| i.stable_dt).min(0.1) as f64;
+            let dt = widgets::since_last(ui.ctx(), egui::Id::unique("np-record")) as f64;
             app.record_angle = (app.record_angle + dt * std::f64::consts::TAU / cs.spin_secs.max(4.0) as f64) % std::f64::consts::TAU;
         }
         let angle = if cs.shape == Shape::Record { app.record_angle as f32 } else { 0.0 };

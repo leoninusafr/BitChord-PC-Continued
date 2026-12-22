@@ -118,13 +118,50 @@ fn palette(img: &image::RgbImage) -> Color32 {
         return Color32::from_rgb(218, 222, 232);
     }
 
-    let best = (0..BUCKETS).max_by(|&a, &b| weight[a].total_cmp(&weight[b])).unwrap_or(0);
+    // What stands out, not just what covers the most: a vivid colour beats a duller one
+    // with more room, unless it's only a speck.
+    let score = |b: usize| {
+        let share = weight[b] / total_chroma;
+        if share < 0.06 {
+            return share * 0.01;
+        }
+        let c = sum_rgb[b].map(|v| v / weight[b]);
+        share.sqrt() * (c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2]))
+    };
+    let best = (0..BUCKETS).max_by(|&a, &b| score(a).total_cmp(&score(b))).unwrap_or(0);
     let bw = weight[best].max(1e-5);
     lift([
         (sum_rgb[best][0] / bw) * 255.0,
         (sum_rgb[best][1] / bw) * 255.0,
         (sum_rgb[best][2] / bw) * 255.0,
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cover(at: impl Fn(u32, u32) -> [u8; 3]) -> Color32 {
+        palette(&image::RgbImage::from_fn(SIZE, SIZE, |x, y| image::Rgb(at(x, y))))
+    }
+
+    #[test]
+    fn a_vivid_figure_beats_a_dull_background() {
+        let c = cover(|x, _| if x < 14 { [225, 40, 35] } else { [52, 56, 110] });
+        assert!(c.r() > 200 && c.b() < 90, "{c:?}");
+    }
+
+    #[test]
+    fn a_speck_does_not() {
+        let c = cover(|x, y| if x < 5 && y < 5 { [255, 0, 0] } else { [40, 90, 190] });
+        assert!(c.b() > 200 && c.r() < 90, "{c:?}");
+    }
+
+    #[test]
+    fn grey_covers_stay_grey() {
+        let c = cover(|x, _| [x as u8 * 3; 3]);
+        assert!(c.r().abs_diff(c.b()) < 20, "{c:?}");
+    }
 }
 
 /// Raise brightness so the colour reads on a dark UI.

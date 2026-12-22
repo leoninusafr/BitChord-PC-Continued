@@ -133,6 +133,8 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             let ctx = cc.egui_ctx.clone();
+            // Lists start at their top, not where they were scrolled to before the last exit.
+            ctx.data_mut(|d| d.remove_by_type::<egui::scroll_area::State>());
             theme::install_style(&ctx);
             theme::install_fonts(&ctx, "inter");
 
