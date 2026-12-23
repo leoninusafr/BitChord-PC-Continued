@@ -236,6 +236,10 @@ pub struct ArtistPage {
     pub id: String,
     pub name: String,
     pub banner: Vec<Thumb>,
+    /// Their profile picture. Comes a moment after the page, with the full top songs.
+    pub avatar: Option<String>,
+    /// Their YouTube channel, whose picture that is.
+    pub channel: Option<String>,
     pub subscribers: Option<u64>,
     pub description: Option<String>,
     pub top: Vec<Track>,
@@ -1193,7 +1197,9 @@ impl Backend {
         let api = &*self.api;
         let top_pl_id = page.top_playlist.clone();
 
-        let (full_top, searched) = tokio::join!(
+        let http = self.http();
+        let channel = page.channel.clone();
+        let (full_top, searched, avatar) = tokio::join!(
             async {
                 match top_pl_id.as_deref() {
                     Some(pl) => ytm::playlist(api, pl, me, None).await.ok(),
@@ -1201,7 +1207,23 @@ impl Backend {
                 }
             },
             ytm::search_songs(api, &page.name, me),
+            async {
+                match channel.as_deref() {
+                    Some(c) => {
+                        // Once more after a dropped connection: this answer is kept.
+                        let mut got = ytm::channel_avatar(&http, c).await;
+                        if got.is_err() {
+                            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+                            got = ytm::channel_avatar(&http, c).await;
+                        }
+                        got.inspect_err(|e| log::warn!("artist picture: {e:#}")).ok().flatten()
+                    }
+                    None => None,
+                }
+            },
         );
+        // Without one, the banner's photo cropped to a square stands in.
+        page.avatar = avatar.or_else(|| page.banner.iter().find_map(|t| crate::model::square_photo(&t.url)));
 
         let same_title = |a: &str, b: &str| {
             let clean = |s: &str| s.split(['(', '[']).next().unwrap_or(s).trim().to_lowercase();

@@ -287,13 +287,14 @@ impl Updater {
                 Ok(rt) => rt,
                 Err(e) => return this.set(State::Failed(e.to_string())),
             };
-            let res = match rt.block_on(this.run()) {
-                Ok(s) => Ok(s),
-                Err(_) => {
-                    std::thread::sleep(std::time::Duration::from_millis(500));
-                    rt.block_on(this.run())
-                }
-            };
+            // A dropped connection is usually back within seconds: a few tries, further apart.
+            let mut res = rt.block_on(this.run());
+            for wait in [1, 4, 10] {
+                let Err(e) = &res else { break };
+                log::info!("update: trying again in {wait} s ({e:#})");
+                std::thread::sleep(std::time::Duration::from_secs(wait));
+                res = rt.block_on(this.run());
+            }
             match res {
                 Ok(s) => this.set(s),
                 Err(e) => {

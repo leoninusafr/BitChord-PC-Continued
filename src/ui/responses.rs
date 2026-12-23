@@ -262,8 +262,12 @@ impl App {
             }
             Resp::Collection { load, c, more } => self.collection_in(load, c, more),
             Resp::CollectionMore { id, load, tracks, set_ids, more } => self.collection_more(id, load, tracks, set_ids, more),
-            Resp::Artist(a) => {
+            Resp::Artist(mut a) => {
                 self.artist_waiting.remove(&a.id);
+                // The first answer has no picture yet: a reopened page keeps the one it had.
+                if a.avatar.is_none() {
+                    a.avatar = self.artist_cache.get(&a.id).and_then(|c| c.avatar.clone());
+                }
                 self.artist_cache.insert(a.id.clone(), a.clone());
                 // A slow answer for an artist left meanwhile doesn't replace the one on screen.
                 if matches!(&self.page, Page::Artist(id) if *id != a.id) {

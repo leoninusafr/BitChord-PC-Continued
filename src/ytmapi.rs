@@ -63,7 +63,7 @@ struct Unavailable;
 
 impl std::fmt::Display for Unavailable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("YouTube Music isn't available where your proxy connects from. Try another proxy or server (Settings › Network)")
+        f.write_str("YouTube Music isn't available where your proxy connects from. Try another proxy or server (Settings › System › Network)")
     }
 }
 

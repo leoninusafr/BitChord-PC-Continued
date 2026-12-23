@@ -595,6 +595,8 @@ pub struct App {
     pub connect_manual_ip: String,
     connect_last_push: Option<std::time::Instant>,
     pub settings_search: String,
+    /// The part of Settings that shows.
+    pub settings_tab: pages::SettingsTab,
     pub devices_show_qr: bool,
     pub show_karaoke_button: bool,
     pub stations: Vec<crate::radio::Station>,
@@ -1004,6 +1006,7 @@ impl App {
             connect_manual_ip: String::new(),
             connect_last_push: None,
             settings_search: String::new(),
+            settings_tab: Default::default(),
             devices_show_qr: false,
             show_karaoke_button: get("show_karaoke_button").is_some_and(|v| v == "1"),
             stations,
@@ -1082,6 +1085,11 @@ impl App {
             Ok("liked") => app.go(Page::Library(LibTab::Songs)),
             Ok("history") => app.go(Page::Library(LibTab::History)),
             Ok("settings") => app.go(Page::Settings),
+            // "settings:Sound" opens that part of it.
+            Ok(p) if p.starts_with("settings:") => {
+                app.settings_tab = pages::SettingsTab::named(&p[9..]).unwrap_or_default();
+                app.go(Page::Settings);
+            }
             Ok("transfer") => app.go(Page::Transfer),
             Ok("jam") => app.go(Page::Jam),
             Ok(p) if p.starts_with("radio:") => app.go(Page::Radio(p.to_owned())),
@@ -1098,10 +1106,11 @@ impl App {
         if let Some(f) = std::env::var_os("YTM_UPLOAD") {
             *app.picked_uploads.lock().unwrap() = Some(vec![f.into()]);
         }
-        // Dev hook: YTM_PROXY_INPUT=<address> opens Settings › Network on Custom with it typed in.
+        // Dev hook: YTM_PROXY_INPUT=<address> opens Settings › System on Custom with it typed in.
         if let Some(v) = dev_var("YTM_PROXY_INPUT") {
             app.proxy_mode = crate::proxy::Setting::Custom(String::new());
             app.proxy_url = v.to_owned();
+            app.settings_tab = pages::SettingsTab::System;
         }
         if std::env::var("YTM_NOWPLAYING").is_ok() {
             app.np_open = true;

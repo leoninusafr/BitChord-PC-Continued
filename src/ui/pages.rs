@@ -1728,6 +1728,31 @@ fn wordmark(ui: &Ui, base: egui::Pos2, logo: &crate::apple::LogoSrc, max_w: f32)
     ready
 }
 
+/// Clear at the top to `to` at the bottom, whose corners are rounded like a card's.
+fn rounded_fade(painter: &egui::Painter, rect: Rect, radius: f32, to: Color32) {
+    const STEPS: usize = 8;
+    let mut mesh = egui::Mesh::default();
+    let mut row = |y: f32| {
+        let into = (y - (rect.bottom() - radius)).max(0.0);
+        let inset = radius - (radius * radius - into * into).max(0.0).sqrt();
+        let c = theme::with_alpha(to, (y - rect.top()) / rect.height());
+        let n = mesh.vertices.len() as u32;
+        mesh.colored_vertex(pos2(rect.left() + inset, y), c);
+        mesh.colored_vertex(pos2(rect.right() - inset, y), c);
+        if n > 0 {
+            mesh.add_triangle(n - 2, n - 1, n);
+            mesh.add_triangle(n - 1, n, n + 1);
+        }
+    };
+    row(rect.top());
+    for i in 0..=STEPS {
+        // Closer together towards the bottom, where the corner turns fastest.
+        let a = i as f32 / STEPS as f32 * std::f32::consts::FRAC_PI_2;
+        row(rect.bottom() - radius + radius * a.sin());
+    }
+    painter.add(mesh);
+}
+
 fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     if app.artist.as_ref().is_none_or(|a| a.id != id) {
         placeholder(app, ui, now, 2, CARD);
@@ -1759,48 +1784,62 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     let acts = &mut app.actions;
     let top = &a.top;
     // Hero banner fading into the page. Only stretch wide landscape banners; square/portrait
-    // profile pictures render as a crisp circular avatar on an ambient gradient card.
+    // profile pictures would be blown up, so those leave a plain gradient card.
     let w = ui.available_width();
-    let hero_h = (w * 0.34).clamp(220.0, 360.0);
+    let hero_h = (w * 0.32).clamp(220.0, 380.0);
     let (hero, _) = ui.allocate_exact_size(vec2(w, hero_h), Sense::hover());
-    let mut square_avatar: Option<&str> = None;
-    if let Some(t) = a.banner.iter().max_by_key(|t| t.width) {
-        let img_ratio = if t.height > 0 { t.width as f32 / t.height as f32 } else { 1.0 };
-        if img_ratio >= 1.35 {
-            // Wide landscape banner: centered cover-fit without distorting aspect ratio.
+    let banner = a.banner.iter().max_by_key(|t| t.width);
+    match banner.filter(|t| t.height > 0 && t.width as f32 / t.height as f32 >= 1.35) {
+        Some(t) => {
+            let img_ratio = t.width as f32 / t.height as f32;
             let box_ratio = w / hero_h;
             let uv = if img_ratio > box_ratio {
                 let vis_w = (box_ratio / img_ratio).clamp(0.1, 1.0);
                 let x0 = (1.0 - vis_w) * 0.5;
                 Rect::from_min_max(pos2(x0, 0.0), pos2(x0 + vis_w, 1.0))
             } else {
+                // Trimmed mostly off the bottom: heads are near the top of these.
                 let vis_h = (img_ratio / box_ratio).clamp(0.1, 1.0);
-                let y0 = ((1.0 - vis_h) * 0.35).clamp(0.0, 1.0 - vis_h);
+                let y0 = (1.0 - vis_h) * 0.22;
                 Rect::from_min_max(pos2(0.0, y0), pos2(1.0, y0 + vis_h))
             };
             ui.painter().rect_filled(hero, 14.0, theme::glass(0.07));
-            widgets::paint_remote(ui, &t.url, hero, 14.0, uv, Color32::WHITE);
-        } else {
-            // Square or portrait artist photo: ambient gradient backdrop + unstretched circular avatar.
-            ui.painter().rect_filled(hero, 14.0, theme::with_alpha(accent, 0.22));
-            square_avatar = Some(t.url.as_str());
+            // As sharp as this window needs, not always the 2880 px original.
+            let px = (w * ui.ctx().pixels_per_point()) as u32;
+            let url = a.banner.iter().filter(|b| b.width >= px && b.height > 0).min_by_key(|b| b.width).unwrap_or(t);
+            widgets::paint_remote(ui, &url.url, hero, 14.0, uv, Color32::WHITE);
         }
-    } else {
-        ui.painter().rect_filled(hero, 14.0, theme::with_alpha(accent, 0.25));
+        None => {
+            ui.painter().rect_filled(hero, 14.0, theme::with_alpha(accent, 0.25));
+        }
     }
-    super::shell::vgradient(ui.painter(), Rect::from_min_max(pos2(hero.left(), hero.center().y - 40.0), hero.max), Color32::TRANSPARENT, theme::shade(0.85));
-    let mut base = hero.left_bottom() + vec2(28.0, -30.0);
-    if let Some(url) = square_avatar {
-        let av_size = 112.0f32.min(hero_h - 48.0);
-        let av_rect = Rect::from_min_size(pos2(hero.left() + 28.0, hero.bottom() - 28.0 - av_size), Vec2::splat(av_size));
-        widgets::soft_shadow(ui, av_rect, av_size * 0.5, 16.0, 0.45);
-        widgets::paint_remote(ui, url, av_rect, av_size * 0.5, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-        ui.painter().rect_stroke(av_rect, av_size * 0.5, egui::Stroke::new(1.5, theme::glass(0.22)), egui::StrokeKind::Inside);
-        base.x += av_size + 22.0;
+    let fade = Rect::from_min_max(pos2(hero.left(), hero.center().y - 40.0), hero.max);
+    rounded_fade(ui.painter(), fade, 14.0, theme::shade(0.85));
+    let mut base = hero.left_bottom() + vec2(28.0, -6.0);
+    let mut indent = 0.0;
+    // The profile picture, hanging over the banner's lower edge where there's room for
+    // the buttons beside it.
+    if banner.is_some() || a.avatar.is_some() {
+        let size = (hero_h * 0.46).clamp(104.0, 148.0);
+        let hang = if w >= 700.0 { size * 0.36 } else { -20.0 };
+        let r = Rect::from_min_size(pos2(hero.left() + 28.0, hero.bottom() + hang - size), Vec2::splat(size));
+        widgets::soft_shadow(ui, r, size * 0.5, 18.0, 0.4);
+        ui.painter().circle_filled(r.center(), size * 0.5 + 4.0, theme::bg());
+        ui.painter().circle_filled(r.center(), size * 0.5, theme::menu_fill());
+        // Until it arrives the plain disc holds its place.
+        if let Some(url) = &a.avatar {
+            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            widgets::paint_remote(ui, &crate::model::sized(url, 320), r, size * 0.5, whole, Color32::WHITE);
+        }
+        base.x = r.right() + 24.0;
+        if hang > 0.0 {
+            indent = base.x - hero.left();
+        }
     }
+    let text_w = (hero.right() - 24.0 - base.x).max(120.0);
     // Apple letters some artists a wordmark image instead of setting their name in type.
     // Until it downloads (or when there's none) the typed name stands in.
-    let drawn = apple.as_ref().and_then(|x| x.logo.as_ref()).is_some_and(|logo| wordmark(ui, base, logo, w * 0.62));
+    let drawn = apple.as_ref().and_then(|x| x.logo.as_ref()).is_some_and(|logo| wordmark(ui, base, logo, (w * 0.62).min(text_w)));
     if !drawn {
         match &signature {
             // The artist's own hand, credited above it the way a page signs itself off.
@@ -1818,12 +1857,16 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                 egui::Image::from_texture(tex).uv(Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))).paint_at(ui, rect);
             }
             None => {
-                ui.painter().text(base - vec2(0.0, 44.0), Align2::LEFT_BOTTOM, &name, theme::bold(58.0), Color32::WHITE);
+                // Long names shrink before they are cut off.
+                let full = ui.painter().layout_no_wrap(name.clone(), theme::bold(58.0), Color32::WHITE).size().x;
+                let size = (58.0 * (text_w / full.max(1.0)).min(1.0)).max(30.0);
+                let g = widgets::galley(ui, &name, theme::bold(size), Color32::WHITE, text_w);
+                ui.painter().galley(pos2(base.x, base.y - 44.0 - g.size().y), g, Color32::WHITE);
             }
         }
     }
     if let Some(s) = a.subscribers {
-        ui.painter().text(base - vec2(0.0, 18.0), Align2::LEFT_BOTTOM, format!("{} subscribers", compact(s)), theme::regular(14.0), theme::text_dim());
+        ui.painter().text(base - vec2(0.0, 18.0), Align2::LEFT_BOTTOM, format!("{} subscribers", compact(s)), theme::regular(14.0), Color32::from_white_alpha(205));
     }
     let name_hit = Rect::from_min_max(pos2(base.x, hero.top()), pos2(hero.right(), base.y));
     let hero_resp = ui.interact(name_hit, ui.scope_id().with(("artist-hero-menu", id)), Sense::click());
@@ -1846,8 +1889,11 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
         }
         ui.add_space(3.0);
     });
-    ui.add_space(18.0);
+    ui.add_space(16.0);
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        // Beside the picture's lower edge when it hangs over the banner.
+        ui.add_space(indent);
         ui.spacing_mut().item_spacing.x = 10.0;
         play_pill(ui, acts, &Target::Artist(id.to_owned()), top);
         let art_target = Target::Artist(id.to_owned());
@@ -2615,21 +2661,105 @@ fn downloads(app: &mut App, ui: &mut Ui, now: f64) {
 
 // ------------------------------------------------------------------ settings
 
+/// The parts Settings is split into, one shown at a time.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum SettingsTab {
+    #[default]
+    Account,
+    Playback,
+    Sound,
+    Lyrics,
+    Appearance,
+    Downloads,
+    Devices,
+    System,
+    Shortcuts,
+    Updates,
+}
+
+impl SettingsTab {
+    const ALL: [Self; 10] = [
+        Self::Account,
+        Self::Playback,
+        Self::Sound,
+        Self::Lyrics,
+        Self::Appearance,
+        Self::Downloads,
+        Self::Devices,
+        Self::System,
+        Self::Shortcuts,
+        Self::Updates,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Account => "Account",
+            Self::Playback => "Playback",
+            Self::Sound => "Sound",
+            Self::Lyrics => "Lyrics",
+            Self::Appearance => "Appearance",
+            Self::Downloads => "Downloads",
+            Self::Devices => "Devices",
+            Self::System => "System",
+            Self::Shortcuts => "Shortcuts",
+            Self::Updates => "Updates",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.label().eq_ignore_ascii_case(name))
+    }
+}
+
+type SettingsPart = (SettingsTab, &'static [&'static str], fn(&mut App, &mut Ui));
+
+/// Every card of Settings: its tab, what the search finds it by, and its contents.
+const SETTINGS: &[SettingsPart] = &[
+    (SettingsTab::Account, &["account", "youtube", "cookie", "sign in", "sign out", "login", "profile", "channel"], settings_account),
+    (SettingsTab::Account, &["connection", "discord", "rich presence", "last.fm", "lastfm", "listenbrainz", "scrobble"], settings_connections),
+    (SettingsTab::Account, &["spotify", "sync", "transfer", "playlist", "liked", "two-way", "import"], super::transfer::settings_section),
+    (SettingsTab::Playback, &["playback", "listening", "autoplay", "music video", "songs", "skip", "sponsorblock", "sleep", "timer"], settings_listening),
+    (SettingsTab::Playback, &["playback", "transition", "automix", "crossfade", "dj", "mix", "gapless", "fade"], settings_transitions),
+    (SettingsTab::Playback, &["block", "ai blocker", "filter", "unblock"], settings_blocking),
+    (SettingsTab::Playback, &["player", "karaoke", "vocal", "nerd", "stats", "pipeline", "codec", "bitrate", "bpm"], settings_player),
+    (SettingsTab::Sound, &["sound", "audio", "output", "device", "speaker", "headphones", "normalization", "normalize", "volume", "logarithmic"], settings_output),
+    (SettingsTab::Sound, &["equalizer", "eq", "sound", "bass", "treble", "preset", "band", "hz", "clipping"], settings_equalizer),
+    (SettingsTab::Sound, &["hi-res", "hires", "sound", "lossless", "flac", "quality", "addon", "dolby", "atmos"], settings_hires),
+    (SettingsTab::Lyrics, &["lyrics", "romanization", "translation", "translate", "offset", "sync", "text size"], settings_lyrics),
+    (SettingsTab::Appearance, &["appearance", "theme", "mode", "light", "dark", "accent", "color", "background", "backdrop", "shader", "blur", "glass", "glow", "font", "hidden playlists", "icon", "gold", "chrome"], settings_appearance),
+    (SettingsTab::Appearance, &["artist", "signature"], settings_artists),
+    (SettingsTab::Downloads, &["download", "offline", "folder", "storage", "mp3", "m4a"], settings_downloads),
+    (SettingsTab::Devices, &["connect", "device", "phone", "android", "pair", "hand off", "remote", "qr"], settings_connect),
+    (SettingsTab::System, &["window", "tray", "minimize", "close", "startup", "start with windows", "sidebar", "renderer", "opengl", "vulkan", "mini"], settings_window),
+    (SettingsTab::System, &["network", "proxy", "ipv6"], settings_network),
+    (SettingsTab::System, &["debug", "log", "diag", "crash", "error"], settings_debug),
+    (SettingsTab::Shortcuts, &["shortcut", "hotkey", "keybind", "keyboard", "space", "fullscreen"], |_, ui| settings_shortcuts(ui)),
+    (SettingsTab::Updates, &["update", "version", "changelog", "release", "check", "about"], settings_updates),
+];
+
+fn settings_network(app: &mut App, ui: &mut Ui) {
+    section_label(ui, "Network", None);
+    settings_card(ui, |ui| network(app, ui));
+}
+
 fn settings(app: &mut App, ui: &mut Ui) {
-    // One centred column; every section shares its width.
+    // Centred on wide windows; the title, the parts and the cards share the column.
     let avail = ui.available_width();
-    let w = avail.min(920.0);
-    ui.horizontal(|ui| {
+    let w = avail.min(1060.0);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space(((avail - w) / 2.0).max(0.0));
         ui.vertical(|ui| {
             ui.set_width(w);
-            settings_body(app, ui);
+            ui.spacing_mut().item_spacing.x = 8.0;
+            settings_head(app, ui);
+            settings_body(app, ui, w);
             ui.add_space(16.0);
         });
     });
 }
 
-fn settings_body(app: &mut App, ui: &mut Ui) {
+fn settings_head(app: &mut App, ui: &mut Ui) {
     ui.add_space(18.0);
     let (title_rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::hover());
     ui.painter().text(pos2(title_rect.left(), title_rect.center().y), Align2::LEFT_CENTER, "Settings", theme::bold(34.0), theme::text());
@@ -2662,80 +2792,122 @@ fn settings_body(app: &mut App, ui: &mut Ui) {
             }
         });
     }
+}
 
-    let q = app.settings_search.trim().to_ascii_lowercase();
-    let matches = |keys: &[&str]| q.is_empty() || keys.iter().any(|k| k.contains(&q));
-    let mut shown = 0usize;
+fn settings_body(app: &mut App, ui: &mut Ui, w: f32) {
+    const NAV_W: f32 = 168.0;
+    const GAP: f32 = 32.0;
+    const ROW_H: f32 = 38.0;
+    let searching = !app.settings_search.trim().is_empty();
+    let shown = (!searching).then_some(app.settings_tab);
+    let update = app.updater.as_ref().is_some_and(|u| matches!(u.state(), crate::update::State::Ready { .. }));
+    let mut pick = None;
+    if w < 720.0 {
+        ui.add_space(14.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            for tab in SettingsTab::ALL {
+                if chip(ui, tab.label(), shown == Some(tab)).clicked() {
+                    pick = Some(tab);
+                }
+            }
+        });
+        settings_cards(app, ui);
+    } else {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let nav_h = ROW_H * SettingsTab::ALL.len() as f32;
+            let (slot, _) = ui.allocate_exact_size(vec2(NAV_W, nav_h + 26.0), Sense::hover());
+            // Stays in view while the cards scroll, unless the window is too low for it.
+            let view = ui.clip_rect();
+            let mut top = slot.top() + 26.0;
+            if view.height() > nav_h + 170.0 {
+                top = top.max(view.top() + 66.0);
+            }
+            for (i, tab) in SettingsTab::ALL.into_iter().enumerate() {
+                let r = Rect::from_min_size(pos2(slot.left() - 12.0, top + i as f32 * ROW_H), vec2(NAV_W, ROW_H - 2.0));
+                let resp = widgets::named(ui.interact(r, ui.scope_id().with(("settings-tab", i)), Sense::click()), tab.label()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                let on = shown == Some(tab);
+                let fill = if on { 0.10 } else { 0.05 * ui.ctx().animate_bool(resp.id.with("hover"), resp.hovered()) };
+                ui.painter().rect_filled(r, 10.0, theme::glass(fill));
+                let color = if on || resp.hovered() { theme::text() } else { theme::text_dim() };
+                ui.painter().text(pos2(r.left() + 12.0, r.center().y), Align2::LEFT_CENTER, tab.label(), theme::semibold(14.5), color);
+                if update && tab == SettingsTab::Updates {
+                    ui.painter().circle_filled(pos2(r.right() - 16.0, r.center().y), 4.0, Color32::from_rgb(34, 197, 94));
+                }
+                if resp.clicked() {
+                    pick = Some(tab);
+                }
+            }
+            ui.add_space(GAP - 12.0);
+            ui.vertical(|ui| {
+                ui.set_width(w - NAV_W - GAP + 12.0);
+                ui.spacing_mut().item_spacing.x = 8.0;
+                settings_cards(app, ui);
+            });
+        });
+    }
+    if let Some(tab) = pick {
+        app.settings_search.clear();
+        app.settings_tab = tab;
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("page-scroll-top-req"), Some(Page::Settings)));
+        ui.ctx().request_repaint();
+    }
+}
 
-    if matches(&["update", "version", "changelog", "release", "check"]) {
-        shown += 1;
-        settings_updates(app, ui);
+/// The picked part's cards, or every card the search finds.
+fn settings_cards(app: &mut App, ui: &mut Ui) {
+    let q = app.settings_search.trim().to_lowercase();
+    let tab = app.settings_tab;
+    // A new part fades in rather than snapping.
+    let now = ui.input(|i| i.time);
+    let id = egui::Id::unique("settings-tab-since");
+    let (was, since) = ui.data(|d| d.get_temp::<(SettingsTab, f64)>(id)).unwrap_or((tab, f64::MIN));
+    let since = if was == tab { since } else { now };
+    ui.data_mut(|d| d.insert_temp(id, (tab, since)));
+    let t = ((now - since) / 0.2).min(1.0) as f32;
+    if t < 1.0 {
+        ui.multiply_opacity(theme::ease_out(t));
+        ui.ctx().request_repaint();
     }
-    if matches(&["account", "youtube", "cookie", "sign in", "login", "profile"]) {
-        shown += 1;
-        settings_account(app, ui);
+    let mut any = false;
+    for (part, keys, show) in SETTINGS {
+        let wanted = if q.is_empty() { *part == tab } else { settings_match(*part, keys, &q) };
+        if wanted {
+            any = true;
+            show(app, ui);
+        }
     }
-    if matches(&["connect", "device", "phone", "android", "pair", "hand off", "remote", "qr"]) {
-        shown += 1;
-        settings_connect(app, ui);
-    }
-    if matches(&["playback", "audio", "crossfade", "automix", "normalize", "volume", "karaoke", "vocal", "sleep", "timer", "nerd", "stats", "pipeline", "codec", "bitrate", "buffer", "cache", "gapless"]) {
-        shown += 1;
-        settings_playback(app, ui);
-    }
-    if matches(&["equalizer", "eq", "bass", "treble", "preset", "band", "hz"]) {
-        shown += 1;
-        settings_equalizer(app, ui);
-    }
-    if matches(&["download", "offline", "folder", "storage", "mp3", "m4a"]) {
-        shown += 1;
-        settings_downloads(app, ui);
-    }
-    if matches(&["lyrics", "karaoke", "romanization", "translation", "offset", "sync", "font"]) {
-        shown += 1;
-        settings_lyrics(app, ui);
-    }
-    if matches(&["artist", "block", "ai", "filter"]) {
-        shown += 1;
-        settings_artists(app, ui);
-    }
-    if matches(&["appearance", "theme", "accent", "color", "backdrop", "shader", "blur", "icon", "gold", "chrome"]) {
-        shown += 1;
-        settings_appearance(app, ui);
-    }
-    if matches(&["window", "tray", "minimize", "close", "startup", "mini"]) {
-        shown += 1;
-        settings_window(app, ui);
-    }
-    if matches(&["connection", "discord", "rich presence", "last.fm", "lastfm", "listenbrainz", "scrobble"]) {
-        shown += 1;
-        settings_connections(app, ui);
-    }
-    if matches(&["network", "proxy", "ipv6"]) {
-        shown += 1;
-        section_label(ui, "Network", None);
-        settings_card(ui, |ui| network(app, ui));
-    }
-    if matches(&["spotify", "sync", "transfer", "playlist", "liked", "two-way", "import"]) {
-        shown += 1;
-        super::transfer::settings_section(app, ui);
-    }
-    if matches(&["shortcut", "hotkey", "keybind", "keyboard", "space", "fullscreen"]) {
-        shown += 1;
-        settings_shortcuts(ui);
-    }
-    if matches(&["debug", "log", "diag", "crash", "reset"]) {
-        shown += 1;
-        settings_debug(app, ui);
-    }
-
-    if shown == 0 {
-        ui.add_space(16.0);
+    if !any {
+        ui.add_space(30.0);
         ui.label(
             RichText::new(format!("No settings matched \"{}\".", app.settings_search.trim()))
                 .font(theme::regular(13.5))
                 .color(theme::text_dim()),
         );
+    }
+}
+
+fn settings_match(part: SettingsTab, keys: &[&str], q: &str) -> bool {
+    part.label().to_lowercase().starts_with(q) || keys.iter().any(|k| k.contains(q))
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::{SETTINGS, SettingsTab, settings_match};
+
+    #[test]
+    fn every_part_has_cards_and_the_search_finds_them() {
+        for tab in SettingsTab::ALL {
+            assert!(SETTINGS.iter().any(|(t, ..)| *t == tab), "{tab:?} is empty");
+            assert_eq!(SettingsTab::named(tab.label()), Some(tab));
+        }
+        let found = |q: &str| SETTINGS.iter().filter(|(t, keys, _)| settings_match(*t, keys, q)).map(|(t, ..)| *t).collect::<Vec<_>>();
+        assert_eq!(found("automix"), [SettingsTab::Playback]);
+        assert_eq!(found("equalizer"), [SettingsTab::Sound]);
+        assert_eq!(found("proxy"), [SettingsTab::System]);
+        assert_eq!(found("update"), [SettingsTab::Updates]);
+        assert!(found("zzz").is_empty());
     }
 }
 
@@ -3048,9 +3220,9 @@ fn channel_picker(app: &mut App, ui: &mut Ui) {
     }
 }
 
-/// Settings › Playback.
-fn settings_playback(app: &mut App, ui: &mut Ui) {
-    section_label(ui, "Playback", None);
+/// Settings: what plays, and for how long.
+fn settings_listening(app: &mut App, ui: &mut Ui) {
+    section_label(ui, "Listening", None);
     settings_card(ui, |ui| {
         setting_row(ui, "Autoplay", Some("Keep playing similar songs when the queue ends."), |ui| {
             if toggle(ui, &mut app.autoplay, "Autoplay").changed() && !app.autoplay {
@@ -3058,26 +3230,14 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
             }
         });
         divider(ui);
-        setting_row(ui, "AI Blocker", Some("Block AI-generated covers, Suno/Udio slop, and known AI bands from search & autoplay (via community blocklist)."), |ui| {
-            if toggle(ui, &mut app.anti_ai_filter, "AI Blocker").changed() {
-                app.backend.set_anti_ai(app.anti_ai_filter);
-            }
+        setting_row(ui, "Play songs, not music videos", Some("An official music video plays as its song, the album recording, when YouTube Music has one: no intros, skits or video-only edits. Lists still show what they hold."), |ui| {
+            toggle(ui, &mut app.play_songs, "Play songs, not music videos");
         });
         divider(ui);
-        setting_row(ui, "Volume normalization", Some("Balance loud and quiet songs to a consistent playback level."), |ui| {
-            if toggle(ui, &mut app.normalize, "Volume normalization").changed() {
-                app.audio.set_normalize(app.normalize);
+        setting_row(ui, "Skip non-music parts", Some("Jump over talking, skits and sponsor breaks in music videos, as marked by the SponsorBlock community. Album songs don't have any."), |ui| {
+            if toggle(ui, &mut app.sponsorblock, "Skip non-music parts").changed() {
+                app.request_segments();
             }
-        });
-        divider(ui);
-        setting_row(ui, "Logarithmic volume", Some("Space the volume slider out the way ears hear loudness, so quiet levels aren't squeezed into its first few pixels."), |ui| {
-            if toggle(ui, &mut app.log_volume, "Logarithmic volume").changed() {
-                app.audio.set_log_volume(app.log_volume);
-            }
-        });
-        divider(ui);
-        setting_row(ui, "Show Karaoke button", Some("Show a Karaoke (vocal reduction) toggle button in the player bar."), |ui| {
-            toggle(ui, &mut app.show_karaoke_button, "Show Karaoke button");
         });
         divider(ui);
         let now_s = ui.input(|i| i.time);
@@ -3093,68 +3253,46 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
             }
         };
         setting_row(ui, "Sleep timer", Some(&sleep_desc), |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                if pill(ui, "Off", None, app.sleep_until.is_none() && !app.sleep_after_track).clicked() {
+            let left = app.sleep_until.filter(|u| *u > now_s).map(|u| ((u - now_s) / 60.0).ceil() as u32);
+            let label = match left {
+                _ if app.sleep_after_track => "End of track".to_owned(),
+                Some(m) => format!("{m} min left"),
+                None => "Off".to_owned(),
+            };
+            let btn = dropdown_button(ui, &label, 160.0, "Sleep timer");
+            egui::Popup::menu(&btn).show(|ui| {
+                ui.set_width(180.0);
+                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                ui.add_space(4.0);
+                if option_row(ui, "Off", left.is_none() && !app.sleep_after_track).clicked() {
                     app.sleep_until = None;
                     app.sleep_after_track = false;
+                    ui.close();
                 }
-                if pill(ui, "End of track", None, app.sleep_after_track).clicked() {
+                if option_row(ui, "End of track", app.sleep_after_track).clicked() {
                     app.sleep_until = None;
                     app.sleep_after_track = true;
                     app.toast("Sleep timer: pausing after current track");
+                    ui.close();
                 }
-                for mins in [15u32, 30, 45, 60] {
-                    if pill(ui, &format!("{mins}m"), None, false).clicked() {
+                for mins in [15u32, 30, 45, 60, 90] {
+                    if option_row(ui, &format!("{mins} minutes"), false).clicked() {
                         app.sleep_after_track = false;
                         app.sleep_until = Some(now_s + f64::from(mins) * 60.0);
                         app.toast(format!("Sleep timer set for {mins} min"));
+                        ui.close();
                     }
                 }
+                ui.add_space(4.0);
             });
         });
-        divider(ui);
-        setting_row(ui, "Audio pipeline & Nerd stats", Some("Show live stream codec, sample rate, BPM, normalization, limiter and latency."), |ui| {
-            toggle(ui, &mut app.nerd_stats, "Audio pipeline & Nerd stats");
-        });
-        if app.nerd_stats {
-            let track_line = app.current().map_or_else(|| "Nothing playing".to_owned(), |t| format!("{} — {} ({})", t.title, t.artist_line(), t.id));
-            let hires_line = match &app.audio_info {
-                Some((_, info)) => {
-                    let sr = info.sample_rate.map_or_else(|| "—".into(), |r| format!("{r} Hz"));
-                    let bd = info.bit_depth.map_or_else(|| "—".into(), |b| format!("{b}-bit"));
-                    let br = info.bitrate_kbps.map_or_else(|| "—".into(), |k| format!("{k} kbps"));
-                    format!("{} ({}) · {sr} · {bd} · {br} · via {}", info.codec, info.quality, info.source)
-                }
-                None => "Standard YouTube stream (AAC/Opus)".to_owned(),
-            };
-            let bpm = app.audio.status.bpm();
-            let bpm_str = if bpm > 1.0 { format!("{bpm:.1} BPM") } else { "—".to_owned() };
-            let lat = app.audio.status.latency().as_millis();
-            let eq_on = if app.eq_on { "On" } else { "Off" };
-            let karaoke_str = if app.karaoke > 0.01 { "On" } else { "Off" };
-            let norm_on = if app.normalize { "On (+9/-24 dB + -1 dBFS Limiter)" } else { "Off" };
-            let mix_on = if app.automix { "Automix" } else if app.crossfade { "Crossfade" } else { "Gapless" };
-            egui::Frame::new()
-                .fill(theme::glass(0.05))
-                .corner_radius(8.0)
-                .inner_margin(10.0)
-                .show(ui, |ui| {
-                    ui.label(egui::RichText::new(format!(
-                        "Track: {track_line}\nStream: {hires_line}\nTempo: {bpm_str} · Transition: {mix_on}\nNormalization: {norm_on}\nEQ: {eq_on} · Karaoke: {karaoke_str} · Output latency: {lat} ms"
-                    )).font(egui::FontId::monospace(11.5)).color(theme::text_dim()));
-                });
-            ui.add_space(6.0);
-        }
-        divider(ui);
-        setting_row(ui, "Play songs, not music videos", Some("An official music video plays as its song, the album recording, when YouTube Music has one: no intros, skits or video-only edits. Lists still show what they hold."), |ui| {
-            toggle(ui, &mut app.play_songs, "Play songs, not music videos");
-        });
-        divider(ui);
-        setting_row(ui, "Output device", Some("Where the music plays. A picked device that isn't connected leaves it to Windows' default until it's back."), |ui| {
-            output_device_picker(app, ui);
-        });
-        divider(ui);
+    });
+}
+
+/// Settings: how one song becomes the next.
+fn settings_transitions(app: &mut App, ui: &mut Ui) {
+    section_label(ui, "Between songs", None);
+    settings_card(ui, |ui| {
         setting_row(ui, "Automix", Some("Slide from one song into the next the way a DJ would: both hold their level for a moment, then swap in one smooth move, instead of a straight fade. The mix picks its own length, in phrases of 8 or 16 bars (16 on long songs), following the beat it hears."), |ui| {
             if toggle(ui, &mut app.automix, "Automix").changed() {
                 app.set_crossfade();
@@ -3176,22 +3314,16 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
                 });
             }
         }
-        divider(ui);
-        setting_row(ui, "Skip non-music parts", Some("Jump over talking, skits and sponsor breaks in music videos, as marked by the SponsorBlock community. Album songs don't have any."), |ui| {
-            if toggle(ui, &mut app.sponsorblock, "Skip non-music parts").changed() {
-                app.request_segments();
-            }
-        });
-        divider(ui);
-        setting_row(ui, "Hi-Res audio", Some("Addon servers that serve hi-res copies of songs. When one has the song, its copy plays instead of YouTube's, and its quality shows in the player."), |_| {});
-        divider(ui);
-        ui.add_space(12.0);
-        hires_sources_editor(app, ui);
-        ui.add_space(10.0);
-        divider(ui);
-        setting_row(ui, "Prefer Dolby Atmos", Some("Ask the hi-res sources for a Dolby Atmos copy when they offer one. Falls back to the best stereo copy when the stream's codec can't be decoded."), |ui| {
-            if toggle(ui, &mut app.prefer_atmos, "Prefer Dolby Atmos").changed() {
-                app.backend.set_prefer_atmos(app.prefer_atmos);
+    });
+}
+
+/// Settings: what never plays.
+fn settings_blocking(app: &mut App, ui: &mut Ui) {
+    section_label(ui, "Blocking", None);
+    settings_card(ui, |ui| {
+        setting_row(ui, "AI Blocker", Some("Block AI-generated covers, Suno/Udio slop, and known AI bands from search & autoplay (via community blocklist)."), |ui| {
+            if toggle(ui, &mut app.anti_ai_filter, "AI Blocker").changed() {
+                app.backend.set_anti_ai(app.anti_ai_filter);
             }
         });
         divider(ui);
@@ -3244,6 +3376,89 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
             if let Some(id) = unblock_a {
                 app.unblock_artist(&id);
             }
+        }
+    });
+}
+
+/// Settings: where and how loud.
+fn settings_output(app: &mut App, ui: &mut Ui) {
+    section_label(ui, "Output", None);
+    settings_card(ui, |ui| {
+        setting_row(ui, "Output device", Some("Where the music plays. A picked device that isn't connected leaves it to Windows' default until it's back."), |ui| {
+            output_device_picker(app, ui);
+        });
+        divider(ui);
+        setting_row(ui, "Volume normalization", Some("Balance loud and quiet songs to a consistent playback level."), |ui| {
+            if toggle(ui, &mut app.normalize, "Volume normalization").changed() {
+                app.audio.set_normalize(app.normalize);
+            }
+        });
+        divider(ui);
+        setting_row(ui, "Logarithmic volume", Some("Space the volume slider out the way ears hear loudness, so quiet levels aren't squeezed into its first few pixels."), |ui| {
+            if toggle(ui, &mut app.log_volume, "Logarithmic volume").changed() {
+                app.audio.set_log_volume(app.log_volume);
+            }
+        });
+    });
+}
+
+/// Settings: better copies than YouTube's.
+fn settings_hires(app: &mut App, ui: &mut Ui) {
+    section_label(ui, "Hi-Res audio", None);
+    settings_card(ui, |ui| {
+        setting_row(ui, "Hi-Res audio", Some("Addon servers that serve hi-res copies of songs. When one has the song, its copy plays instead of YouTube's, and its quality shows in the player."), |_| {});
+        divider(ui);
+        ui.add_space(12.0);
+        hires_sources_editor(app, ui);
+        ui.add_space(10.0);
+        divider(ui);
+        setting_row(ui, "Prefer Dolby Atmos", Some("Ask the hi-res sources for a Dolby Atmos copy when they offer one. Falls back to the best stereo copy when the stream's codec can't be decoded."), |ui| {
+            if toggle(ui, &mut app.prefer_atmos, "Prefer Dolby Atmos").changed() {
+                app.backend.set_prefer_atmos(app.prefer_atmos);
+            }
+        });
+    });
+}
+
+/// Settings: extras in the player.
+fn settings_player(app: &mut App, ui: &mut Ui) {
+    section_label(ui, "Player", None);
+    settings_card(ui, |ui| {
+        setting_row(ui, "Show Karaoke button", Some("Show a Karaoke (vocal reduction) toggle button in the player bar."), |ui| {
+            toggle(ui, &mut app.show_karaoke_button, "Show Karaoke button");
+        });
+        divider(ui);
+        setting_row(ui, "Audio pipeline & Nerd stats", Some("Show live stream codec, sample rate, BPM, normalization, limiter and latency."), |ui| {
+            toggle(ui, &mut app.nerd_stats, "Audio pipeline & Nerd stats");
+        });
+        if app.nerd_stats {
+            let track_line = app.current().map_or_else(|| "Nothing playing".to_owned(), |t| format!("{} — {} ({})", t.title, t.artist_line(), t.id));
+            let hires_line = match &app.audio_info {
+                Some((_, info)) => {
+                    let sr = info.sample_rate.map_or_else(|| "—".into(), |r| format!("{r} Hz"));
+                    let bd = info.bit_depth.map_or_else(|| "—".into(), |b| format!("{b}-bit"));
+                    let br = info.bitrate_kbps.map_or_else(|| "—".into(), |k| format!("{k} kbps"));
+                    format!("{} ({}) · {sr} · {bd} · {br} · via {}", info.codec, info.quality, info.source)
+                }
+                None => "Standard YouTube stream (AAC/Opus)".to_owned(),
+            };
+            let bpm = app.audio.status.bpm();
+            let bpm_str = if bpm > 1.0 { format!("{bpm:.1} BPM") } else { "—".to_owned() };
+            let lat = app.audio.status.latency().as_millis();
+            let eq_on = if app.eq_on { "On" } else { "Off" };
+            let karaoke_str = if app.karaoke > 0.01 { "On" } else { "Off" };
+            let norm_on = if app.normalize { "On (+9/-24 dB + -1 dBFS Limiter)" } else { "Off" };
+            let mix_on = if app.automix { "Automix" } else if app.crossfade { "Crossfade" } else { "Gapless" };
+            egui::Frame::new()
+                .fill(theme::glass(0.05))
+                .corner_radius(8.0)
+                .inner_margin(10.0)
+                .show(ui, |ui| {
+                    ui.label(egui::RichText::new(format!(
+                        "Track: {track_line}\nStream: {hires_line}\nTempo: {bpm_str} · Transition: {mix_on}\nNormalization: {norm_on}\nEQ: {eq_on} · Karaoke: {karaoke_str} · Output latency: {lat} ms"
+                    )).font(egui::FontId::monospace(11.5)).color(theme::text_dim()));
+                });
+            ui.add_space(6.0);
         }
     });
 }
