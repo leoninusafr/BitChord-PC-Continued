@@ -40,6 +40,24 @@ pub struct Part {
     /// Loudness, in dB, for each second from `from`.
     pub loud: Vec<f32>,
     pub from: f32,
+    /// How hard the kick and the snare (with claps and hats) hit on each beat, 0 to 1,
+    /// from the first bar on.
+    #[serde(default)]
+    pub drums: Vec<[f32; 2]>,
+}
+
+impl Part {
+    /// Where its first bar starts.
+    fn first_bar(&self, g: &Grid) -> f32 {
+        let bar = 4.0 * g.beat();
+        g.bar + ((self.from - g.bar) / bar - 0.001).ceil() * bar
+    }
+
+    /// The drums of the bars from `at` (a bar's start) on.
+    fn drums_from(&self, g: &Grid, at: f32) -> &[[f32; 2]] {
+        let i = ((at - self.first_bar(g)) / g.beat()).round().max(0.0) as usize;
+        self.drums.get(i..).unwrap_or_default()
+    }
 }
 
 /// Mixes interleaved samples down to mono at about `RATE`. Returns them and their rate.
@@ -333,13 +351,59 @@ fn key(x: &[f32], rate: f32) -> Option<u8> {
 
 /// Measure a stretch of mono samples starting `from` seconds into the song.
 pub fn measure(x: &[f32], rate: f32, from: f32) -> Part {
-    Part { grid: grid(x, rate, from), ..sound(x, rate, from) }
+    let grid = grid(x, rate, from);
+    Part { grid, ..sound(x, rate, from, grid) }
 }
 
-/// The same without its beats.
-fn sound(x: &[f32], rate: f32, from: f32) -> Part {
+/// How hard the kick and the snare hit on each beat of `g` from `first` on.
+fn drums(x: &[f32], rate: f32, from: f32, g: &Grid, first: f32) -> Vec<[f32; 2]> {
+    let win = hann(WIN);
+    let (mut re, mut im) = (vec![0.0; WIN], vec![0.0; WIN]);
+    let mut last = [0.0f32; 2];
+    let bin = |hz: f32| (hz * WIN as f32 / rate) as usize;
+    let bands = [(2, bin(110.0)), (bin(1500.0), WIN / 2)];
+    let hits: Vec<[f32; 2]> = x
+        .windows(WIN)
+        .step_by(HOP)
+        .map(|frame| {
+            for k in 0..WIN {
+                re[k] = frame[k] * win[k];
+                im[k] = 0.0;
+            }
+            fft(&mut re, &mut im);
+            std::array::from_fn(|b| {
+                let e = (bands[b].0..bands[b].1.max(bands[b].0 + 1)).map(|k| re[k] * re[k] + im[k] * im[k]).sum::<f32>().sqrt();
+                (e - std::mem::replace(&mut last[b], e)).max(0.0)
+            })
+        })
+        .collect();
+    let fps = rate / HOP as f32;
+    let mut out: Vec<[f32; 2]> = Vec::new();
+    loop {
+        let i = ((first + out.len() as f32 * g.beat() - from) * fps - WIN as f32 / HOP as f32 * 0.5).round() as isize;
+        if i + 3 >= hits.len() as isize {
+            break;
+        }
+        let near = &hits[(i - 3).max(0) as usize..(i + 4).max(0) as usize];
+        out.push(std::array::from_fn(|b| near.iter().map(|h| h[b]).fold(0.0, f32::max)));
+    }
+    for b in 0..2 {
+        let mut all: Vec<f32> = out.iter().map(|h| h[b]).collect();
+        all.sort_by(f32::total_cmp);
+        let top = all.get(all.len() * 9 / 10).copied().unwrap_or(0.0).max(1e-6);
+        out.iter_mut().for_each(|h| h[b] = (h[b] / top).min(1.0));
+    }
+    out
+}
+
+/// The same with the beats already known.
+fn sound(x: &[f32], rate: f32, from: f32, grid: Option<Grid>) -> Part {
     let loud = x.chunks(rate as usize).map(|c| 10.0 * (c.iter().map(|s| s * s).sum::<f32>() / c.len() as f32 + 1e-9).log10()).collect();
-    Part { grid: None, key: key(x, rate), loud, from }
+    let mut part = Part { grid, key: key(x, rate), loud, from, drums: Vec::new() };
+    if let Some(g) = grid.filter(Grid::sure) {
+        part.drums = drums(x, rate, from, &g, part.first_bar(&g));
+    }
+    part
 }
 
 /// How much of either end of a song is measured, in seconds.
@@ -359,7 +423,7 @@ pub fn measure_song(x: &[f32], rate: f32) -> Study {
     let ends = (rate * ENDS) as usize;
     let start = x.len().saturating_sub(ends);
     let whole = grid(x, rate, 0.0).filter(|g| g.sure() && g.drift < 0.012);
-    let part = |x: &[f32], from: f32| Part { grid: whole.or_else(|| grid(x, rate, from)), ..sound(x, rate, from) };
+    let part = |x: &[f32], from: f32| sound(x, rate, from, whole.or_else(|| grid(x, rate, from)));
     let (head, tail) = (part(&x[..x.len().min(ends)], 0.0), part(&x[start..], start as f32 / rate));
     Study { head, tail, secs: x.len() as f32 / rate }
 }
@@ -413,46 +477,150 @@ pub struct Plan {
     pub len: f32,
     /// How fast the next song plays meanwhile, to keep the same tempo.
     pub speed: f32,
+    /// A bar of the song playing, in seconds.
+    pub bar: f32,
+    /// How well the two go together, 0 to 1.
+    pub fit: f32,
+    /// Beats the next song was moved on by, for its snare to fall on the other's.
+    pub shift: u8,
+}
+
+impl Plan {
+    /// The same when `after` seconds have already gone by: later by whole bars, and shorter.
+    pub fn late(self, after: f32) -> Option<Self> {
+        let bars = ((after - self.out_at) / self.bar).ceil().max(0.0);
+        let len = self.len - bars * self.bar;
+        (len > 1.9 * self.bar).then_some(Self { out_at: self.out_at + bars * self.bar, len, ..self })
+    }
 }
 
 /// The furthest a song's speed may be bent: a DJ's pitch fader, about a semitone.
 const BEND: f32 = 0.06;
+/// Two songs are heard together no longer than this, in seconds.
+const LONGEST: f32 = 19.0;
+
+/// Where the music stops, which is before the file does: fade-outs and silence aren't
+/// mixed over.
+fn music_end(s: &Study) -> Option<f32> {
+    let floor = typical(&s.tail)? - 9.0;
+    Some((s.tail.from + s.tail.loud.iter().rposition(|l| *l > floor)? as f32 + 1.0).min(s.secs))
+}
+
+/// Which beats of the bar the snare is on rather than the kick, over the first 8 bars.
+/// None where the drums don't tell.
+fn backbeat(drums: &[[f32; 2]]) -> Option<[f32; 4]> {
+    let bars = (drums.len() / 4).min(8);
+    if bars < 2 {
+        return None;
+    }
+    let mut v: [f32; 4] = std::array::from_fn(|j| (0..bars).map(|b| drums[b * 4 + j]).map(|[kick, snare]| snare - kick).sum::<f32>() / bars as f32);
+    let mean = v.iter().sum::<f32>() / 4.0;
+    v.iter_mut().for_each(|x| *x -= mean);
+    let size = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    (size > 0.3).then(|| v.map(|x| x / size))
+}
+
+/// The bar the drums come in at, when a song starts without them.
+fn drums_enter(drums: &[[f32; 2]]) -> Option<usize> {
+    let bars: Vec<f32> = drums.chunks_exact(4).take(24).map(|b| b.iter().map(|h| h[0] + h[1]).sum::<f32>() / 8.0).collect();
+    let mean = |x: &[f32]| x.iter().sum::<f32>() / x.len() as f32;
+    (1..bars.len().saturating_sub(4)).find(|&n| {
+        let full = mean(&bars[n..n + 4]);
+        full > 0.3 && bars[n] > 0.7 * full && mean(&bars[..n]) < 0.45 * full
+    })
+}
 
 /// The mix from `out` into `next`, not before `after` seconds of `out`. None when the two
 /// don't go together on the beat.
 pub fn plan(out: &Study, next: &Study, after: f32) -> Option<Plan> {
     let (a, b) = (out.tail.grid.filter(Grid::sure)?, next.head.grid.filter(Grid::sure)?);
     // Half or double time still falls on the beat.
-    let speed = [1.0, 2.0, 0.5].into_iter().map(|k| a.bpm / (b.bpm * k)).min_by(|x, y| (x - 1.0).abs().total_cmp(&(y - 1.0).abs()))?;
+    let (speed, times) = [1.0, 2.0, 0.5].into_iter().map(|k| (a.bpm / (b.bpm * k), k)).min_by(|x, y| (x.0 - 1.0).abs().total_cmp(&(y.0 - 1.0).abs()))?;
     if (speed - 1.0).abs() > BEND {
         return None;
     }
-
-    // The music stops before the file does: fade-outs and silence aren't mixed over.
-    let floor = typical(&out.tail)? - 9.0;
-    let end = out.tail.from + out.tail.loud.iter().rposition(|l| *l > floor)? as f32 + 1.0;
-    let end = end.min(out.secs);
+    let end = music_end(out)?;
     let bar = 240.0 / a.bpm;
-    let bars = if a.bpm > 140.0 { 16.0 } else { 8.0 };
     let bar_at = |t: f32| a.bar + ((t - a.bar) / bar).floor() * bar;
-    let mut len = bars * bar;
-    let mut out_at = bar_at(end - len + 0.05);
-    if out_at < after {
-        // Late: whole bars still to go, if there are enough of them.
-        out_at = bar_at(after) + bar;
-        len = ((end - out_at + 0.05) / bar).floor() * bar;
-        if len < 4.0 * bar {
-            return None;
-        }
-    }
+
     // The next song from where it gets going, rather than its silence or a long quiet start.
     let floor = typical(&next.head)? - 12.0;
     let going = next.head.loud.iter().position(|l| *l > floor)? as f32;
-    let next_bar = 240.0 / b.bpm;
-    let in_at = b.bar + ((going - b.bar) / next_bar - 0.1).ceil().max(0.0) * next_bar;
-    (in_at < 30.0 && in_at + len * 2.0 < next.secs).then_some(Plan { out_at, in_at, len, speed })
+    // Bars as long as the other song's, whichever way each is counted.
+    let next_bar = 240.0 / b.bpm / times;
+    let mut in_at = b.bar + ((going - b.bar) / next_bar - 0.1).ceil().max(0.0) * next_bar;
+
+    // Snare on snare. Where a bar starts is the least certain of what's measured, and a beat
+    // off puts one song's snare on the other's kick.
+    let enter = if times == 1.0 { drums_enter(next.head.drums_from(&b, in_at)) } else { None };
+    let (mut shift, mut rhythm) = (0, None);
+    if times == 1.0
+        && let Some(x) = backbeat(out.tail.drums_from(&a, bar_at(end - 8.0 * bar + 0.05)))
+        && let Some(y) = backbeat(next.head.drums_from(&b, in_at + enter.unwrap_or(0) as f32 * next_bar))
+    {
+        let same = |s: usize| (0..4).map(|j| x[j] * y[(j + s) % 4]).sum::<f32>();
+        for s in 1..4 {
+            if same(s) > same(shift) + if shift == 0 { 0.5 } else { 0.1 } {
+                shift = s;
+            }
+        }
+        rhythm = Some(same(shift));
+        in_at += shift as f32 * b.beat();
+    }
+
+    // The better they go together, the longer they may be heard together.
+    let fit = 1.0 - 0.3 * (speed - 1.0).abs() / BEND - 0.35 * (1.0 - keys(out.tail.key, next.head.key)) - rhythm.map_or(0.1, |r| 0.175 * (1.0 - r));
+    let mut bars = if fit >= 0.7 { 8 } else if fit >= 0.5 { 4 } else { 2 };
+    while bars > 2 && bars as f32 * bar > LONGEST {
+        bars -= 2;
+    }
+    // Drums that come in during the mix do so where the bass changes over, in its middle;
+    // anywhere else they'd burst into the other song.
+    if let Some(n) = enter {
+        if n > bars / 2 {
+            in_at += (n - bars / 2) as f32 * next_bar;
+        } else {
+            bars = bars.min((2 * n).max(4));
+        }
+    }
+    let len = bars as f32 * bar;
+    if in_at > 45.0 || in_at + len * 2.0 > next.secs {
+        return None;
+    }
+    Plan { out_at: bar_at(end - len + 0.05), in_at, len, speed, bar, fit, shift: shift as u8 }.late(after)
 }
 
+/// How two songs that can't be mixed on the beat follow each other: short, and without the
+/// silence in between.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Blend {
+    pub out_at: f32,
+    pub in_at: f32,
+    pub len: f32,
+}
+
+pub fn blend(out: &Study, next: &Study) -> Blend {
+    // Two beats that don't meet are over quickly; calm songs may take a little longer.
+    let sure = |p: &Part| p.grid.is_some_and(|g| g.sure());
+    let len = if sure(&out.tail) && sure(&next.head) { 3.5 } else { 6.0 };
+    let end = music_end(out).unwrap_or(out.secs);
+    let silent = typical(&next.head).unwrap_or(0.0) - 30.0;
+    let in_at = next.head.loud.iter().position(|l| *l > silent).unwrap_or(0) as f32;
+    Blend { out_at: (end - len).max(0.0), in_at: if in_at < 20.0 { in_at } else { 0.0 }, len }
+}
+
+/// How well two keys go together, 0 to 1, by the Camelot wheel.
+fn keys(a: Option<u8>, b: Option<u8>) -> f32 {
+    let (Some(a), Some(b)) = (a, b) else { return 0.3 };
+    let ((a, am), (b, bm)) = (camelot(a), camelot(b));
+    let hours = (a as i32 - b as i32).rem_euclid(12);
+    match (hours.min(12 - hours), am == bm) {
+        (0, true) => 1.0,
+        (0, false) | (1, true) => 0.8,
+        (1, false) | (2, true) => 0.4,
+        _ => 0.0,
+    }
+}
 /// What's kept of a song's start, to tell how well it would follow another.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Facts {
@@ -511,19 +679,7 @@ pub fn fit(out: &Study, next: &Facts) -> f32 {
         }
         _ => 0.2,
     };
-    let key = match (out.tail.key, next.key) {
-        (Some(a), Some(b)) => {
-            let ((a, am), (b, bm)) = (camelot(a), camelot(b));
-            let hours = (a as i32 - b as i32).rem_euclid(12);
-            match (hours.min(12 - hours), am == bm) {
-                (0, true) => 1.0,
-                (0, false) | (1, true) => 0.8,
-                (1, false) | (2, true) => 0.4,
-                _ => 0.0,
-            }
-        }
-        _ => 0.3,
-    };
+    let key = keys(out.tail.key, next.key);
     let energy = typical(&out.tail).map_or(0.5, |l| (1.0 - (l - next.loud).abs() / 12.0).max(0.0));
     0.55 * tempo + 0.3 * key + 0.15 * energy
 }
@@ -601,7 +757,7 @@ pub mod tests {
 
     fn song_study(bpm: f32, bar: f32, secs: f32) -> Study {
         let grid = Some(Grid { bpm, bar, drift: 0.0, clear: 2.0 });
-        let part = |from: f32| Part { grid: grid.map(|g| Grid { bar: from + (g.bar - from).rem_euclid(240.0 / bpm), ..g }), key: None, loud: vec![-12.0; 90], from };
+        let part = |from: f32| Part { grid: grid.map(|g| Grid { bar: from + (g.bar - from).rem_euclid(240.0 / bpm), ..g }), key: Some(0), loud: vec![-12.0; 90], from, drums: Vec::new() };
         Study { head: part(0.0), tail: part(secs - 90.0), secs }
     }
 
@@ -614,12 +770,45 @@ pub mod tests {
         assert!(bars(p.out_at, 0.5, 124.0) < 0.01 && bars(p.in_at, 0.3, 120.0) < 0.01, "{p:?}");
         assert!(p.out_at + p.len <= 200.1 && p.len > 15.0);
         // Asked late, it starts on a later bar and is over in time.
-        let late = plan(&a, &b, 188.0).unwrap();
-        assert!(late.out_at >= 188.0 && late.out_at + late.len <= 200.1, "{late:?}");
+        let late = plan(&a, &b, 190.0).unwrap();
+        assert!(late.out_at >= 190.0 && late.out_at + late.len <= 200.1, "{late:?}");
         assert!(plan(&a, &b, 196.0).is_none());
         // Half time goes together, a clashing tempo doesn't.
         assert!((plan(&song_study(170.0, 0.0, 200.0), &song_study(86.0, 0.0, 200.0), 0.0).unwrap().speed - 170.0 / 172.0).abs() < 1e-4);
         assert!(plan(&a, &song_study(100.0, 0.0, 200.0), 0.0).is_none());
+    }
+
+    #[test]
+    fn snare_falls_on_snare_and_drums_come_in_at_the_swap() {
+        let (kick, snare) = ([1.0, 0.1], [0.1, 1.0]);
+        let bar = [kick, snare, kick, snare];
+        let (mut a, mut b) = (song_study(120.0, 0.0, 200.0), song_study(120.0, 0.0, 200.0));
+        a.tail.drums = bar.repeat(40);
+        b.head.drums = bar.repeat(40);
+        let p = plan(&a, &b, 0.0).unwrap();
+        assert_eq!((p.shift, p.in_at, p.len), (0, 0.0, 16.0));
+        // Counted a beat off: it comes in a beat later.
+        b.head.drums = [snare, kick, snare, kick].repeat(40);
+        let p = plan(&a, &b, 0.0).unwrap();
+        assert_eq!((p.shift, p.in_at), (1, 0.5));
+        // Six bars without drums: two are left out, so they start with the fifth of eight.
+        b.head.drums = [[0.0; 2]; 24].iter().chain(&bar.repeat(30)).copied().collect();
+        let p = plan(&a, &b, 0.0).unwrap();
+        assert_eq!((p.in_at, p.len), (4.0, 16.0));
+        // Keys that clash are heard together for less long.
+        b.head.key = Some(6);
+        assert_eq!(plan(&a, &b, 0.0).unwrap().len, 8.0);
+    }
+
+    #[test]
+    fn songs_that_dont_match_change_over_quickly() {
+        let (mut a, mut b) = (song_study(124.0, 0.5, 200.0), song_study(100.0, 0.3, 200.0));
+        // The last four seconds are silent, and so are the next one's first two.
+        a.tail.loud[86..].fill(-90.0);
+        b.head.loud[..2].fill(-90.0);
+        assert_eq!(blend(&a, &b), Blend { out_at: 192.5, in_at: 2.0, len: 3.5 });
+        b.head.grid = None;
+        assert_eq!(blend(&a, &b).len, 6.0);
     }
 
     /// How far `b`'s hits lie from `a`'s, in ms (within half a beat), and how well they agree there.

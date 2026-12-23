@@ -102,8 +102,8 @@ pub struct AudioStatus {
     next: std::sync::Mutex<Option<Arc<Shared>>>,
     /// Where in the playing song that mix is to start (0: no plan).
     plan_ms: AtomicU32,
-    /// The two songs don't go together on the beat: keep the time both play short.
-    clash: AtomicBool,
+    /// How long two songs that don't go together on the beat are heard at once (0: unknown).
+    blend_ms: AtomicU32,
     mix_active: AtomicBool,
     outgoing_position_ms: AtomicU64,
     outgoing_sampled_at: AtomicU64,
@@ -265,6 +265,8 @@ struct MixFx {
     rate: f32,
     low: [f32; 8],
     body: [f32; 8],
+    mid: [f32; 8],
+    mid_k: f32,
     low_k: f32,
     body_k: f32,
     beat: f32,
@@ -291,6 +293,8 @@ impl MixFx {
             rate: rate as f32,
             low: [0.0; 8],
             body: [0.0; 8],
+            mid: [0.0; 8],
+            mid_k: 1.0 - (-std::f32::consts::TAU * 1500.0 / rate as f32).exp(),
             low_k: 1.0 - (-std::f32::consts::TAU * 180.0 / rate as f32).exp(),
             body_k: 1.0 - (-std::f32::consts::TAU * 4000.0 / rate as f32).exp(),
             beat: 0.5 * rate as f32,
@@ -333,7 +337,15 @@ impl MixFx {
             Some(Ramp::BeatOut { at, len, .. }) => Some(bass_swap(at as f32 / len as f32)),
             _ => None,
         };
-        let input = swap.map_or(input, |s| input - 0.9 * s * self.low[c]);
+        // Snares and hats of the one coming in stay back until the middle, and those of the one
+        // going out leave after it: two sets at full level is what sounds crowded.
+        self.mid[c] += self.mid_k * (input - self.mid[c]);
+        let bright = match ramp {
+            Some(Ramp::BeatIn { at, len }) => 1.0 - smoothstep((at as f32 / len as f32 - 0.2) / 0.3),
+            Some(Ramp::BeatOut { at, len, .. }) => smoothstep((at as f32 / len as f32 - 0.5) / 0.3),
+            _ => 0.0,
+        };
+        let input = swap.map_or(input, |s| input - 0.9 * s * self.low[c] - 0.7 * bright * (input - self.mid[c]));
         let blend = match ramp {
             Some(Ramp::MixIn { at, len }) => Some((at as f32 / len as f32, false)),
             Some(Ramp::MixOut { at, len, .. }) => Some((at as f32 / len as f32, true)),
@@ -382,6 +394,7 @@ impl MixFx {
         self.ring.fill(0.0);
         self.low.fill(0.0);
         self.body.fill(0.0);
+        self.mid.fill(0.0);
         self.frame = 0;
         self.channel = 0;
         self.tail = None;
@@ -793,10 +806,8 @@ const HANDOFF_WAIT: Duration = Duration::from_secs(3);
 const AUTOMIX_BARS: f32 = 8.0;
 const AUTOMIX_BARS_LONG: f32 = 16.0;
 const AUTOMIX_MAX_BARS: f32 = 32.0;
-const AUTOMIX_MAX_MS: u32 = 45_000;
+const AUTOMIX_MAX_MS: u32 = 12_000;
 const AUTOMIX_MIN_MS: u32 = 4_000;
-/// Two beats that don't meet are only heard together this long.
-const CLASH_MAX_MS: u32 = 8_000;
 
 /// How long the mix runs, in ms. Automix works it out from the bars and the tempo it
 /// hears in the outgoing song; a plain crossfade uses its setting.
@@ -805,6 +816,10 @@ fn mix_ms(status: &AudioStatus, length: Option<Duration>) -> u32 {
     if !status.automix.load(Ordering::Relaxed) {
         return crossfade;
     }
+    let blend = status.blend_ms.load(Ordering::Relaxed);
+    if blend > 0 {
+        return blend;
+    }
     let bpm = f32::from_bits(status.bpm.load(Ordering::Relaxed));
     if !(40.0..=240.0).contains(&bpm) {
         // Nothing to count bars with yet: the crossfade length stands in.
@@ -812,7 +827,7 @@ fn mix_ms(status: &AudioStatus, length: Option<Duration>) -> u32 {
     }
     let bars = if length.is_some_and(|d| d >= Duration::from_secs(240)) { AUTOMIX_BARS_LONG } else { AUTOMIX_BARS };
     let ms = (bars.min(AUTOMIX_MAX_BARS) * 4.0 * 60_000.0 / bpm) as u32;
-    let ms = ms.clamp(AUTOMIX_MIN_MS, if status.clash.load(Ordering::Relaxed) { CLASH_MAX_MS } else { AUTOMIX_MAX_MS });
+    let ms = ms.clamp(AUTOMIX_MIN_MS, AUTOMIX_MAX_MS);
     // A short song saves room for its own mix: a third of it at most.
     length.map_or(ms, |d| ms.min((d.as_millis() as u32 / 3).max(QUICK_FADE_MS)))
 }
@@ -1159,7 +1174,7 @@ fn run(
                 // Fade in only over a song still playing, both over the same length.
                 fading.retain(|f| !f.player.empty());
                 let skip_len = status.crossfade_ms.load(Ordering::Relaxed);
-                let natural_len = mix_ms(&status, length);
+                let mut natural_len = mix_ms(&status, length);
                 let mut fade_in = 0;
                 // On the beat, when both songs' beats are known and go together.
                 let mut beat = None;
@@ -1169,13 +1184,15 @@ fn run(
                     && at.is_zero()
                     && let Some(f) = fading.iter_mut().find(|f| f.waiting.is_some() && f.natural)
                     && let Some((a, b)) = f.shared.as_ref().and_then(|a| a.study()).zip(s.study())
-                    && let Some(p) = crate::beats::plan(a, b, f.wire.secs() as f32)
+                    && let mix = crate::beats::plan(a, b, f.wire.secs() as f32)
                     && {
                         // Takes a moment, so when to start is worked out after it.
-                        song.leave_out(p.in_at as f64);
+                        let blend = crate::beats::blend(a, b);
+                        natural_len = (blend.len * 1000.0) as u32;
+                        song.leave_out(mix.map_or(blend.in_at, |p| p.in_at) as f64);
                         true
                     }
-                    && let Some(p) = crate::beats::plan(a, b, f.wire.secs() as f32 + 0.2)
+                    && let Some(p) = mix.and_then(|p| p.late(f.wire.secs() as f32 + 0.2))
                 {
                     fade_in = (p.len * 1000.0) as u32;
                     log::info!("audio: mixing generation {generation} in on the beat: {p:?}");
@@ -1205,7 +1222,7 @@ fn run(
                 status.set_position(wire.position().as_millis() as u64);
                 planned = None;
                 status.plan_ms.store(0, Ordering::Relaxed);
-                status.clash.store(false, Ordering::Relaxed);
+                status.blend_ms.store(0, Ordering::Relaxed);
                 if status.automix.load(Ordering::Relaxed) {
                     crate::beats::study(s.clone());
                 }
@@ -1460,14 +1477,16 @@ fn run(
                 && let Some(b) = next.study()
                 && planned.is_none_or(|p| p.0 != current || p.1 != Arc::as_ptr(&next))
             {
-                let at = crate::beats::plan(a, b, 0.0).map(|p| p.out_at);
-                log::debug!("audio: the mix is to start at {at:?}");
+                let mix = crate::beats::plan(a, b, 0.0);
+                let blend = crate::beats::blend(a, b);
+                log::debug!("audio: the mix is to be {mix:?}, else {blend:?}");
+                let at = Some(mix.map_or(blend.out_at, |p| p.out_at));
                 planned = Some((current, Arc::as_ptr(&next), at));
                 status.plan_ms.store(at.map_or(0, |t| (t * 1000.0) as u32), Ordering::Relaxed);
-                status.clash.store(at.is_none(), Ordering::Relaxed);
+                status.blend_ms.store(if mix.is_some() { 0 } else { (blend.len * 1000.0) as u32 }, Ordering::Relaxed);
             }
             // The next song needs a moment to be ready for its beat.
-            let lead = if status.plan_ms.load(Ordering::Relaxed) > 0 { 1.5 } else { 0.0 };
+            let lead = if status.plan_ms.load(Ordering::Relaxed) > 0 && status.blend_ms.load(Ordering::Relaxed) == 0 { 1.5 } else { 0.0 };
             let crossfade = Duration::from_secs_f32(mix_window(&status, length) + lead);
             if !ending_sent
                 && !skip_natural_fade
@@ -1582,7 +1601,8 @@ mod tests {
                 s.spawn(move || {
                     let raw: Vec<f32> = std::fs::read(path).ok()?.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
                     let study = measure_song(&raw[1..], raw[0]);
-                    println!("{:16} {:?} | {:?}", f[2], study.head.grid, study.tail.grid);
+                    let show = |d: &[[f32; 2]]| d.chunks_exact(4).take(12).map(|b| b.iter().map(|h| format!("{:.0}{:.0} ", h[0] * 9.0, h[1] * 9.0)).collect::<String>()).collect::<Vec<_>>().join("|");
+                    println!("drums {:16} in  {}\ndrums {:16} out {}", f[2], show(&study.head.drums), "", show(&study.tail.drums[study.tail.drums.len().saturating_sub(64)..]));
                     Some((f[2], raw, study))
                 })
             }).collect();
@@ -1616,7 +1636,7 @@ mod tests {
                 // Hits between the beats (a hi-hat) may answer the other song's as strongly.
                 let half = 30_000.0 / sa.tail.grid.unwrap().bpm;
                 good += (off.abs() < 35.0 || (off.abs() - half).abs() < 35.0) as u32;
-                println!("{an:16} > {bn:16} out {:6.1}/{:5.1} in {:4.1} len {:4.1} speed {:.3} | off {off:5.0} ms fit {fit:.2}", p.out_at, sa.secs, p.in_at, p.len, p.speed);
+                println!("{an:16} > {bn:16} out {:6.1}/{:5.1} in {:4.1} len {:4.1} speed {:.3} fit {:.2} shift {} | off {off:5.0} ms fit {fit:.2}", p.out_at, sa.secs, p.in_at, p.len, p.speed, p.fit, p.shift);
             }
         }
         println!("{good} of {all} on the beat");
@@ -1744,9 +1764,9 @@ mod tests {
         status.automix.store(true, Ordering::Relaxed);
         status.bpm.store(120.0f32.to_bits(), Ordering::Relaxed);
         let long = Some(Duration::from_secs(300));
-        assert_eq!(mix_ms(&status, long), 32_000);
-        status.clash.store(true, Ordering::Relaxed);
-        assert_eq!(mix_ms(&status, long), CLASH_MAX_MS);
+        assert_eq!(mix_ms(&status, long), AUTOMIX_MAX_MS);
+        status.blend_ms.store(3500, Ordering::Relaxed);
+        assert_eq!(mix_ms(&status, long), 3500);
     }
 
     #[test]
