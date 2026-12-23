@@ -1383,7 +1383,7 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                     let list_items = if show_recents { app.recent_searches.clone() } else { personal_hits };
                     for (ri, rec) in list_items.into_iter().enumerate() {
                         let is_song = matches!(&rec.target, Some(Target::Song(_)));
-                        let current = matches!(&rec.target, Some(Target::Song(t)) if app.current_id() == Some(t.id.as_str()));
+                        let current = matches!(&rec.target, Some(Target::Song(t)) if app.shown_id() == Some(t.id.as_str()));
                         let playing = current && (app.playing() || app.buffering);
                         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
                         let resp = named(resp, &rec.title).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -2330,7 +2330,9 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
             }
             return;
         }
-        let start = app.queue.index.unwrap_or(0);
+        let start = app.shown_index().unwrap_or(0);
+        // Already coming in under the one shown: that one stays put too.
+        let loaded = app.queue.index;
         let pitch = widgets::ROW_H + ui.spacing().item_spacing.y;
         let accent = app.accent_color();
         let drag_id = egui::Id::unique(("queue-drag", salt));
@@ -2339,20 +2341,21 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
         let (queue, liked, acts, has_current, by) = (&app.queue.tracks, &app.liked, &mut app.actions, app.queue.index.is_some(), &app.jam.by);
         let mut drop_bar: Option<f32> = None;
         let mut insert_at: Option<(usize, f32)> = None;
-        let min_insert = if has_current { (start + 1).min(queue.len()) } else { start };
+        let min_insert = if has_current { (loaded.unwrap_or(start) + 1).min(queue.len()) } else { start };
         widgets::visible_rows(ui, queue.len() - start, |ui, k| {
             let i = start + k;
             let t = &queue[i];
             // The first row is the current song.
             let current = k == 0 && has_current;
             let dragging = drag.is_some_and(|(from, _)| from == i);
-            let queue_remove = if !current { Some(i) } else { None };
+            let fixed = current || loaded == Some(i);
+            let queue_remove = if !fixed { Some(i) } else { None };
             let o = widgets::RowOpts {
                 current,
                 queue_remove,
                 added_by: by.get(&t.id).cloned(),
                 hide_duration_hover: !current,
-                drag: !current,
+                drag: !fixed,
                 ..rows.opts(liked, t, None, false)
             };
             let resp = widgets::track_row(ui, t, &o, acts);
@@ -2367,7 +2370,7 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str) {
                     insert_at = Some((candidate, line_y));
                 }
             }
-            if !current && resp.drag_started() {
+            if !fixed && resp.drag_started() {
                 drag = Some((i, i));
                 ui.ctx().request_repaint();
             }

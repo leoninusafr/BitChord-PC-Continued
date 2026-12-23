@@ -102,6 +102,8 @@ pub struct AudioStatus {
     next: std::sync::Mutex<Option<Arc<Shared>>>,
     /// Where in the playing song that mix is to start (0: no plan).
     plan_ms: AtomicU32,
+    /// The two songs don't go together on the beat: keep the time both play short.
+    clash: AtomicBool,
     mix_active: AtomicBool,
     outgoing_position_ms: AtomicU64,
     outgoing_sampled_at: AtomicU64,
@@ -793,6 +795,8 @@ const AUTOMIX_BARS_LONG: f32 = 16.0;
 const AUTOMIX_MAX_BARS: f32 = 32.0;
 const AUTOMIX_MAX_MS: u32 = 45_000;
 const AUTOMIX_MIN_MS: u32 = 4_000;
+/// Two beats that don't meet are only heard together this long.
+const CLASH_MAX_MS: u32 = 8_000;
 
 /// How long the mix runs, in ms. Automix works it out from the bars and the tempo it
 /// hears in the outgoing song; a plain crossfade uses its setting.
@@ -808,7 +812,7 @@ fn mix_ms(status: &AudioStatus, length: Option<Duration>) -> u32 {
     }
     let bars = if length.is_some_and(|d| d >= Duration::from_secs(240)) { AUTOMIX_BARS_LONG } else { AUTOMIX_BARS };
     let ms = (bars.min(AUTOMIX_MAX_BARS) * 4.0 * 60_000.0 / bpm) as u32;
-    let ms = ms.clamp(AUTOMIX_MIN_MS, AUTOMIX_MAX_MS);
+    let ms = ms.clamp(AUTOMIX_MIN_MS, if status.clash.load(Ordering::Relaxed) { CLASH_MAX_MS } else { AUTOMIX_MAX_MS });
     // A short song saves room for its own mix: a third of it at most.
     length.map_or(ms, |d| ms.min((d.as_millis() as u32 / 3).max(QUICK_FADE_MS)))
 }
@@ -1201,6 +1205,7 @@ fn run(
                 status.set_position(wire.position().as_millis() as u64);
                 planned = None;
                 status.plan_ms.store(0, Ordering::Relaxed);
+                status.clash.store(false, Ordering::Relaxed);
                 if status.automix.load(Ordering::Relaxed) {
                     crate::beats::study(s.clone());
                 }
@@ -1459,6 +1464,7 @@ fn run(
                 log::debug!("audio: the mix is to start at {at:?}");
                 planned = Some((current, Arc::as_ptr(&next), at));
                 status.plan_ms.store(at.map_or(0, |t| (t * 1000.0) as u32), Ordering::Relaxed);
+                status.clash.store(at.is_none(), Ordering::Relaxed);
             }
             // The next song needs a moment to be ready for its beat.
             let lead = if status.plan_ms.load(Ordering::Relaxed) > 0 { 1.5 } else { 0.0 };
@@ -1730,6 +1736,17 @@ mod tests {
         fx.reset();
         assert!(fx.ring.iter().all(|v| *v == 0.0));
         assert_eq!(fx.process(0.0, None), 0.0);
+    }
+
+    #[test]
+    fn beats_that_clash_are_kept_apart() {
+        let status = AudioStatus::default();
+        status.automix.store(true, Ordering::Relaxed);
+        status.bpm.store(120.0f32.to_bits(), Ordering::Relaxed);
+        let long = Some(Duration::from_secs(300));
+        assert_eq!(mix_ms(&status, long), 32_000);
+        status.clash.store(true, Ordering::Relaxed);
+        assert_eq!(mix_ms(&status, long), CLASH_MAX_MS);
     }
 
     #[test]

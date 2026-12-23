@@ -94,6 +94,16 @@ impl App {
         self.mix_from.as_ref().filter(|h| !h.released)
     }
 
+    /// Where in the queue the song is that the app shows as playing: the one before the
+    /// queue's own while Automix still has it as the louder.
+    pub(super) fn shown_index(&self) -> Option<usize> {
+        self.queue.index.map(|i| if self.mix_hold().is_some() { i.saturating_sub(1) } else { i })
+    }
+
+    pub(super) fn shown_id(&self) -> Option<&str> {
+        self.queue.tracks.get(self.shown_index()?).map(|t| t.id.as_str())
+    }
+
     /// The blend is under way: the handoff exists until both of its halves have played.
     pub(super) fn mixing(&self) -> bool {
         self.mix_from.as_ref().is_some_and(|h| h.started && self.audio.status.mixing())

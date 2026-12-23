@@ -187,7 +187,7 @@ pub(super) fn page(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     // Coming up, it starts where it belongs.
     let glide = theme::ease_in_out(theme::anim(ui.ctx(), open_id.with("glide"), goal, if lit < 0.05 { 0.001 } else { 0.35 }));
     ui.painter().rect_filled(slot(glide), 19.0, theme::glass(0.11 * lit));
-    let flying = joining(ui, &s, label, app.current_id());
+    let flying = joining(ui, &s, label, app.shown_id());
     let covers: Vec<&Track> = s.seeds.iter().rev().filter(|t| flying.as_ref().is_none_or(|(f, ..)| f.id != t.id)).take(3).collect();
     let (tune, pile) = fold(ui, slot(0.0), "tune", &shaped, &covers, tuning);
     if tune.on_hover_text("See, add or remove the songs that set this station's sound").clicked() {
@@ -385,7 +385,7 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
         if !late {
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
         }
-        late || app.current().is_some_and(|t| widgets::disc_ready(ui, &t.thumbs, 544))
+        late || app.shown_index().and_then(|i| app.queue.tracks.get(i)).is_some_and(|t| widgets::disc_ready(ui, &t.thumbs, 544))
     };
     if !on_air {
         ctx.data_mut(|d| d.remove::<f64>(air_id));
@@ -404,7 +404,7 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
 
     // Motion runs up and down with the music, like a platter.
     // At rest while the window is in the background: a game has better use for the time.
-    let run = if widgets::watched(&ctx) { theme::anim_bool(&ctx, id.with("run"), playing || loading, 1.4) } else { 0.0 };
+    let run = if widgets::watched(&ctx) { theme::anim_bool(&ctx, id.with("run"), playing || loading, 0.6) } else { 0.0 };
     let step = widgets::since_last(&ctx, id.with("clock")) * run;
     let turn = (ctx.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0) + step) % 10_000.0;
     ctx.data_mut(|d| d.insert_temp(id, turn));
@@ -413,8 +413,9 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
     }
     let p = ui.painter().clone();
     // The songs on the lane: the queue once the station plays, else what it played last time.
-    let (queue, place): (&[Track], usize) = if on_air { (&app.queue.tracks, app.queue.index.unwrap_or(0)) } else { (&s.seeds[..1], 0) };
-    let mut songs: Vec<Track> = s.history.iter().filter(|h| !queue[..=place.min(queue.len() - 1)].iter().any(|q| q.id == h.id)).take(9).cloned().collect();
+    // While Automix brings the next one in, the one still heard stays in the middle.
+    let (queue, place): (&[Track], usize) = if on_air { (&app.queue.tracks, app.shown_index().unwrap_or(0)) } else { (&s.seeds[..1], 0) };
+    let mut songs: Vec<Track> = s.history.iter().filter(|h| !queue[..=app.queue.index.filter(|_| on_air).unwrap_or(place).min(queue.len() - 1)].iter().any(|q| q.id == h.id)).take(9).cloned().collect();
     songs.reverse();
     // Where the queue starts among them.
     let first = songs.len();
@@ -447,7 +448,10 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
     let hub_r = r;
     let print = 1.0 - smooth(0.6, 1.0, air);
     shadow(&p, c, r, print);
-    label_print(ui, c, r, s, print);
+    // The label turns from the press of play on, before there is a song to show.
+    let print_turn = if loading || on_air { ctx.data(|d| d.get_temp::<f32>(id.with("print-turn"))).unwrap_or(0.0) + step * 0.3 } else { 0.0 };
+    ctx.data_mut(|d| d.insert_temp(id.with("print-turn"), print_turn));
+    label_print(ui, c, r, s, print, print_turn);
     // Far ones first, so the label lies on top.
     let mut places: Vec<i32> = (-3..=3).collect();
     places.sort_by_key(|k| std::cmp::Reverse(k.abs()));
@@ -651,7 +655,7 @@ fn shadow(p: &egui::Painter, c: Pos2, r: f32, alpha: f32) {
 }
 
 /// The station's label, printed with its name and who it sounds like.
-fn label_print(ui: &Ui, c: Pos2, r: f32, s: &Station, alpha: f32) {
+fn label_print(ui: &Ui, c: Pos2, r: f32, s: &Station, alpha: f32, angle: f32) {
     if alpha <= 0.0 {
         return;
     }
@@ -662,7 +666,8 @@ fn label_print(ui: &Ui, c: Pos2, r: f32, s: &Station, alpha: f32) {
     let print = |text: &str, y: f32, w: f32, font: egui::FontId, a: f32| {
         let color = theme::with_alpha(ink, a * alpha);
         let g = widgets::galley(ui, text, font, color, w * r);
-        p.galley(c + vec2(0.0, y * r) - g.size() / 2.0, g, color);
+        let from = egui::emath::Rot2::from_angle(angle) * (vec2(0.0, y * r) - g.size() / 2.0);
+        p.add(egui::epaint::TextShape::new(c + from, g, color).with_angle(angle));
     };
     print(&s.name, -0.54, 1.45, theme::bold((r * 0.15).max(10.0)), 1.0);
     let by = s.seeds.last().map(|t| t.artist_line()).unwrap_or_default();
@@ -821,11 +826,13 @@ fn search(app: &mut App, ui: &mut Ui, s: &Station, now: f64) {
 
 /// What it has played, folded away: a look back, not a list to play.
 fn played(app: &mut App, ui: &mut Ui, s: &Station, now: f64) {
-    let n = s.history.len();
+    // What Automix is only just bringing in hasn't played yet.
+    let coming = usize::from(app.mix_hold().is_some() && s.history.first().map(|t| t.id.as_str()) == app.current_id());
+    let n = s.history.len() - coming;
     let rows = Rows::new(app, now);
     let (liked, acts) = (&app.liked, &mut app.actions);
     widgets::visible_rows(ui, n, |ui, i| {
-        let t = &s.history[i];
+        let t = &s.history[i + coming];
         let o = rows.opts(liked, t, None, true);
         let full = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), widgets::ROW_H));
         let mut row_ui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(full.min, full.max - vec2(80.0, 0.0))));

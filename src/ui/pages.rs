@@ -130,7 +130,7 @@ pub(super) struct Rows {
 
 impl Rows {
     pub(super) fn new(app: &App, now: f64) -> Self {
-        let current = app.current_id().map(str::to_owned);
+        let current = app.shown_id().map(str::to_owned);
         let mut current_sp_keys = HashSet::new();
         if let Some(cur_id) = &current
             && let Ok(cache) = app.spotify_cache.lock()
@@ -1201,7 +1201,7 @@ fn recent_searches(ui: &mut Ui, app: &mut App) {
                 }
             }
             let is_song = matches!(&r.target, Some(Target::Song(_)));
-            let current = matches!(&r.target, Some(Target::Song(t)) if app.current_id() == Some(t.id.as_str()));
+            let current = matches!(&r.target, Some(Target::Song(t)) if app.shown_id() == Some(t.id.as_str()));
             let playing = current && (app.playing() || app.buffering);
             if current {
                 ui.painter().rect_filled(art, radius, theme::shade(0.45_f32.max(0.5 * h)));
