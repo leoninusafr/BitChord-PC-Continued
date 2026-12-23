@@ -536,6 +536,11 @@ pub struct App {
     crossfade: bool,
     /// DJ-style handoff: the next song eases in under the last one (see `audio::Ramp`).
     automix: bool,
+    /// Automix picks which song comes next, where the order is nobody's own.
+    automix_order: bool,
+    /// The song whose follower it is picking, and the last one it has for.
+    ordering: Option<String>,
+    ordered: Option<String>,
     crossfade_secs: u32,
     /// The equalizer: whether it's on, its bands (dB) and whether it keeps clear of clipping.
     eq_on: bool,
@@ -961,6 +966,9 @@ impl App {
             sponsorblock: get("sponsorblock").is_some_and(|v| v == "1"),
             crossfade: get("crossfade").is_some_and(|v| v == "1"),
             automix: get("automix").is_some_and(|v| v == "1"),
+            automix_order: get("automix_order").is_none_or(|v| v == "1"),
+            ordering: None,
+            ordered: None,
             handoff: false,
             pending_mix: None,
             mix_from: None,
@@ -2389,6 +2397,7 @@ impl eframe::App for App {
         storage.set_string("sponsorblock", b(self.sponsorblock));
         storage.set_string("crossfade", b(self.crossfade));
         storage.set_string("automix", b(self.automix));
+        storage.set_string("automix_order", b(self.automix_order));
         storage.set_string("crossfade_secs", self.crossfade_secs.to_string());
         storage.set_string("eq", b(self.eq_on));
         storage.set_string("eq_gains", self.eq_gains.map(|g| g.to_string()).join(","));

@@ -506,6 +506,7 @@ impl App {
                     *busy = false;
                 }
             }
+            Resp::Ranked { playing, best } => self.ranked(playing, best),
             Resp::PlayingAs { generation, listed, song } => {
                 // For the track it was looked up for: joining a jam swaps the queue without a new play.
                 if generation == self.generation

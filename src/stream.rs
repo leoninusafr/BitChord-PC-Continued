@@ -112,6 +112,9 @@ pub struct Shared {
     /// YouTube's loudness for this stream, in dB above its -14 LUFS target.
     pub loudness_db: Option<f32>,
     pub tempo: Arc<std::sync::OnceLock<Option<f32>>>,
+    /// Its beats and both ends, for Automix, once measured; and whether that was started.
+    study: std::sync::OnceLock<crate::beats::Study>,
+    studying: std::sync::atomic::AtomicBool,
     /// The container and codec this buffer holds.
     pub format: Format,
     /// What the player can say about this stream, when its source reported it (addons).
@@ -147,6 +150,8 @@ impl Shared {
             duration_ms,
             loudness_db,
             tempo: Arc::new(std::sync::OnceLock::new()),
+            study: std::sync::OnceLock::new(),
+            studying: std::sync::atomic::AtomicBool::new(false),
             format,
             info,
             done: tokio::sync::watch::Sender::new(false),
@@ -192,6 +197,28 @@ impl Shared {
     /// Every block is in memory: readers never wait and the buffer can be replayed.
     pub fn is_complete(&self) -> bool {
         self.inner.lock().unwrap().blocks.iter().all(Option::is_some)
+    }
+
+    pub fn study(&self) -> Option<&crate::beats::Study> {
+        self.study.get()
+    }
+
+    pub fn set_study(&self, study: crate::beats::Study) {
+        let _ = self.study.set(study);
+    }
+
+    /// Whether the caller is the one to measure it: true once.
+    pub fn take_study(&self) -> bool {
+        !self.studying.swap(true, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.inner.lock().unwrap().cancelled
+    }
+
+    /// Too large to be kept whole.
+    pub fn is_windowed(&self) -> bool {
+        self.inner.lock().unwrap().windowed
     }
 
     /// Wait until the download stops, however it ends.

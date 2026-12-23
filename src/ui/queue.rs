@@ -44,6 +44,8 @@ pub struct Queue {
     pub fill: Option<QueueFill>,
     /// Index where autoplay/radio tracks were appended (cleared when autoplay is turned off).
     pub radio_start: Option<usize>,
+    /// Songs put in or moved by hand: they stay where they are.
+    pub pinned: std::collections::HashSet<String>,
 }
 
 /// How many songs before and after the current one a saved session keeps: liked-songs
@@ -53,7 +55,7 @@ const SAVED_AFTER: usize = 150;
 
 impl Queue {
     pub fn new(repeat: Repeat) -> Self {
-        Self { tracks: Vec::new(), original_tracks: Vec::new(), index: None, repeat, shuffle: false, fill: None, radio_start: None }
+        Self { tracks: Vec::new(), original_tracks: Vec::new(), index: None, repeat, shuffle: false, fill: None, radio_start: None, pinned: Default::default() }
     }
 
     pub fn current(&self) -> Option<&Track> {
@@ -73,6 +75,7 @@ impl Queue {
         }
         self.original_tracks = tracks.clone();
         self.fill = fill;
+        self.pinned.clear();
         self.radio_start = None;
         if self.shuffle && !tracks.is_empty() {
             let picked = start.min(tracks.len() - 1);
@@ -98,6 +101,7 @@ impl Queue {
         self.tracks = tracks;
         self.index = Some(index);
         self.fill = None;
+        self.pinned.clear();
         self.radio_start = None;
     }
 
@@ -160,6 +164,21 @@ impl Queue {
             Repeat::All => self.tracks.get(i + 1).or(self.tracks.first()),
             Repeat::Off => self.tracks.get(i + 1),
         }
+    }
+
+    /// The next few songs, any of which may come first: shuffled ones, a station's or
+    /// autoplay's (`free`: all of it is). None where the order is someone's own.
+    pub fn open_order(&self, free: bool) -> &[Track] {
+        let Some(next) = self.index.map(|i| i + 1).filter(|_| self.repeat != Repeat::One) else { return &[] };
+        let radio = self.radio_start.unwrap_or(usize::MAX);
+        let end = match (free || next >= radio, self.shuffle) {
+            (true, _) => self.tracks.len(),
+            (false, true) => self.tracks.len().min(radio),
+            (false, false) => return &[],
+        };
+        let coming = self.tracks.get(next..end.min(next + 6)).unwrap_or_default();
+        let n = coming.iter().position(|t| self.pinned.contains(&t.id)).unwrap_or(coming.len());
+        if n > 1 { &coming[..n] } else { &[] }
     }
 
     /// Up to `count` upcoming tracks in play order, for preloading cover art.
@@ -323,6 +342,28 @@ impl Queue {
 #[cfg(test)]
 mod tests {
     use super::{Queue, QueueFill, Repeat, Sort, Track};
+
+    #[test]
+    fn only_an_order_nobody_chose_is_open() {
+        let mut q = Queue::new(Repeat::Off);
+        q.replace((0..9).map(|i| track(&i.to_string())).collect(), 0, None);
+        assert!(q.open_order(false).is_empty());
+        assert_eq!(q.open_order(true).len(), 6);
+        // Autoplay's songs, once they are next.
+        q.radio_start = Some(1);
+        assert_eq!(q.open_order(false).len(), 6);
+        // Shuffled ones don't mix with autoplay's; songs put in by hand stay.
+        q.radio_start = Some(4);
+        q.shuffle = true;
+        assert_eq!(q.open_order(false).len(), 3);
+        q.pinned.insert("3".into());
+        assert_eq!(q.open_order(false).len(), 2);
+        q.pinned.insert("1".into());
+        assert!(q.open_order(false).is_empty());
+        q.pinned.clear();
+        q.repeat = Repeat::One;
+        assert!(q.open_order(true).is_empty());
+    }
 
     fn track(id: &str) -> Track {
         Track { id: id.into(), title: id.into(), artists: vec![], album: None, duration: None, thumbs: vec![], track_nr: None, plays: None, music_video: false }

@@ -107,7 +107,7 @@ impl App {
     /// Note where the handoff has got to; true on the frame the next song becomes the
     /// louder one and takes the screen over (see `MIX_SWITCH`).
     pub(super) fn watch_mix(&mut self) -> bool {
-        let pos = self.audio.status.position().as_secs_f32();
+        let pos = self.audio.status.position().as_secs_f32() - self.audio.status.mix_entry();
         let Some(h) = &mut self.mix_from else { return false };
         if let Some(duration) = self.audio.status.mix_duration(self.generation) {
             h.started = true;
@@ -471,10 +471,43 @@ impl App {
     }
 
     /// Fetch whatever plays after the current track so skipping is instant.
-    pub(super) fn prefetch_next(&self) {
-        if let Some(t) = self.queue.upcoming() {
-            self.backend.request(Req::Prefetch { video_id: t.id.clone(), song_of: self.song_of(t), track: Some(t.clone()) });
+    pub(super) fn prefetch_next(&mut self) {
+        let (Some(now), Some(t)) = (self.current().cloned(), self.queue.upcoming()) else { return };
+        // Automix may still find a song that goes better with this one.
+        let open = self.open_order();
+        let settled = open.is_empty() || self.ordered.as_ref() == Some(&now.id);
+        self.backend.request(Req::Prefetch { video_id: t.id.clone(), song_of: self.song_of(t), track: Some(t.clone()), settled });
+        if !settled && self.ordering.as_ref() != Some(&now.id) {
+            let next = open.to_vec();
+            self.ordering = Some(now.id.clone());
+            self.backend.request(Req::Rank { playing: now, next });
         }
+    }
+
+    /// The songs Automix may pick the next one from.
+    fn open_order(&self) -> &[Track] {
+        if self.automix && self.automix_order && !self.jam.active() { self.queue.open_order(self.active_station.is_some()) } else { &[] }
+    }
+
+    /// Automix has picked what goes best after `playing`.
+    pub(super) fn ranked(&mut self, playing: String, best: Option<String>) {
+        self.ordering.take_if(|o| *o == playing);
+        if self.current_id() != Some(playing.as_str()) {
+            return;
+        }
+        self.ordered = Some(playing);
+        // Not in the song's last moments: what's next is loaded and about to start.
+        let status = &self.audio.status;
+        let left = status.duration().map_or(Duration::ZERO, |d| d.saturating_sub(status.position()));
+        if left > Duration::from_secs(45)
+            && let Some(best) = best
+            && let Some(at) = self.open_order().iter().position(|t| t.id == best)
+            && let Some(next) = self.queue.index.map(|i| i + 1)
+        {
+            log::info!("automix: {best} comes next, {at} places early");
+            self.queue.move_track(next + at, next);
+        }
+        self.prefetch_next();
     }
 
     pub(super) fn next(&mut self) {

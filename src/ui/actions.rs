@@ -626,6 +626,7 @@ impl App {
             }
             Action::Open(Target::Artist(id)) => self.go(Page::Artist(id)),
             Action::PlayNext(t) => {
+                self.queue.pinned.insert(t.id.clone());
                 let start = self.queue.play_next(t);
                 self.toast("Playing next");
                 if start {
@@ -635,6 +636,7 @@ impl App {
                 }
             }
             Action::Enqueue(t) => {
+                self.queue.pinned.insert(t.id.clone());
                 let start = self.queue.enqueue(t);
                 self.toast("Added to queue");
                 if start {
@@ -648,8 +650,14 @@ impl App {
                 self.play_current();
             }
             Action::QueueRemove(i) => self.queue.remove(i),
-            Action::QueueMove(from, to) => self.queue.move_track(from, to),
+            Action::QueueMove(from, to) => {
+                if let Some(t) = self.queue.tracks.get(from) {
+                    self.queue.pinned.insert(t.id.clone());
+                }
+                self.queue.move_track(from, to);
+            }
             Action::QueueInsert(idx, t) => {
+                self.queue.pinned.insert(t.id.clone());
                 if self.queue.tracks.is_empty() || self.queue.index.is_none() {
                     let start = self.queue.enqueue(t);
                     self.toast("Added to queue");

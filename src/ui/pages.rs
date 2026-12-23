@@ -3270,11 +3270,19 @@ fn settings_listening(app: &mut App, ui: &mut Ui) {
 fn settings_transitions(app: &mut App, ui: &mut Ui) {
     section_label(ui, "Between songs", None);
     settings_card(ui, |ui| {
-        setting_row(ui, "Automix", Some("Slide from one song into the next the way a DJ would: both hold their level for a moment, then swap in one smooth move, instead of a straight fade. The mix picks its own length, in phrases of 8 or 16 bars (16 on long songs), following the beat it hears."), |ui| {
+        setting_row(ui, "Automix", Some("Mix one song into the next the way a DJ would: beat on beat at the same tempo, with the bass changing over in the middle. Songs that don't go together on the beat blend smoothly instead."), |ui| {
             if toggle(ui, &mut app.automix, "Automix").changed() {
                 app.set_crossfade();
             }
         });
+        if app.automix {
+            divider(ui);
+            setting_row(ui, "Pick songs that go together", Some("When shuffling, on stations and in autoplay, the next song is the one of the next few that suits the tempo, key and energy best. Playlists in order, albums and songs you queue stay as they are."), |ui| {
+                if toggle(ui, &mut app.automix_order, "Pick songs that go together").changed() {
+                    app.prefetch_next();
+                }
+            });
+        }
         if !app.automix {
             divider(ui);
             setting_row(ui, "Crossfade songs", Some("Blend the end of each song into the start of the next."), |ui| {

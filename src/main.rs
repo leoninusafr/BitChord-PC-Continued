@@ -14,6 +14,7 @@ mod renderer;
 mod art;
 mod audio;
 mod backend;
+mod beats;
 mod bidi;
 mod deeplink;
 mod discord;

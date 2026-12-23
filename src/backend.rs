@@ -96,7 +96,10 @@ pub enum Req {
     /// the UI lists it, for a hi-res source's search.
     Play { video_id: String, generation: u64, at: std::time::Duration, report: bool, song_of: Option<Track>, song: Option<Track>, track: Option<Track> },
     /// Resolve and download a track ahead of time so skipping to it is instant.
-    Prefetch { video_id: String, song_of: Option<Track>, track: Option<Track> },
+    /// `settled`: it will be the next song, not just the one next in line for now.
+    Prefetch { video_id: String, song_of: Option<Track>, track: Option<Track>, settled: bool },
+    /// Which of `next` goes best after `playing`, as a DJ would have it.
+    Rank { playing: Track, next: Vec<Track> },
     Like { video_id: String, like: bool },
     /// Several likes (or unlikes) one after another, for a selection.
     LikeMany { video_ids: Vec<String>, like: bool },
@@ -150,6 +153,7 @@ impl Req {
             Req::PlayCollection { .. } => "Playback",
             Req::Play { .. } => "Playback",
             Req::Prefetch { .. } => "Prefetch",
+            Req::Rank { .. } => "Rank",
             Req::Like { .. } | Req::LikeMany { .. } => "Like",
             Req::Dislike(_) => "Dislike",
             Req::CreatePlaylist { .. } => "Create playlist",
@@ -167,7 +171,7 @@ impl Req {
 
     /// Background requests fail quietly (logged, no toast).
     fn quiet(&self) -> bool {
-        matches!(self, Req::Suggest { .. } | Req::Account | Req::Channels | Req::ServerQueue | Req::Art { .. } | Req::AppleArtist { .. } | Req::AppleCover { .. } | Req::ArtistSignature { .. } | Req::ArtistSummary(_) | Req::RecommendPlaylist { .. } | Req::Prefetch { .. } | Req::HomeMore(_) | Req::Lyrics(_) | Req::Segments { .. } | Req::LyricsExtras { .. })
+        matches!(self, Req::Suggest { .. } | Req::Account | Req::Channels | Req::ServerQueue | Req::Art { .. } | Req::AppleArtist { .. } | Req::AppleCover { .. } | Req::ArtistSignature { .. } | Req::ArtistSummary(_) | Req::RecommendPlaylist { .. } | Req::Prefetch { .. } | Req::Rank { .. } | Req::HomeMore(_) | Req::Lyrics(_) | Req::Segments { .. } | Req::LyricsExtras { .. })
     }
 }
 
@@ -321,6 +325,8 @@ pub enum Resp {
     /// Play `generation` is the song version of the music video that was asked for
     /// (`None`: that song wouldn't start, and the music video plays after all).
     PlayingAs { generation: u64, listed: String, song: Option<Track> },
+    /// The song to follow `playing`; None: the order stands.
+    Ranked { playing: String, best: Option<String> },
     LoggedIn(bool),
     /// A past search left the account's history; the list already shows it gone.
     SearchForgotten,
@@ -484,6 +490,8 @@ pub struct Backend {
     translate: Arc<crate::translate::Client>,
     /// The upcoming track, resolved and downloading ahead of time.
     prefetched: StreamSlot,
+    /// What Automix knows of songs, by id; read from disk when first needed.
+    facts: Arc<std::sync::Mutex<Option<std::collections::HashMap<String, crate::beats::Facts>>>>,
     /// The stream most recently started, kept so a replay of a fully downloaded song
     /// (repeat one, restart) doesn't download it again.
     current: StreamSlot,
@@ -533,7 +541,7 @@ impl Backend {
         {
             log::warn!("proxy relay: {e:#}");
         }
-        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), hires: Default::default(), atmos: Default::default(), reverted: Default::default(), songs: Default::default(), anti_ai: Arc::new(std::sync::atomic::AtomicBool::new(true)), ai_artists: Default::default(), visionos_403_until: Default::default() };
+        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), facts: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), hires: Default::default(), atmos: Default::default(), reverted: Default::default(), songs: Default::default(), anti_ai: Arc::new(std::sync::atomic::AtomicBool::new(true)), ai_artists: Default::default(), visionos_403_until: Default::default() };
         backend.keep_signed_in();
         backend.load_ai_blocklist();
         Ok(backend)
@@ -1010,10 +1018,11 @@ impl Backend {
                     Ok(()) => return Ok(None),
                     Err(e) => Resp::PlayError { generation, msg: format!("{e:#}") },
                 },
-                Req::Prefetch { video_id, song_of, track } => {
-                    self.prefetch(video_id, song_of, track).await?;
+                Req::Prefetch { video_id, song_of, track, settled } => {
+                    self.prefetch(video_id, song_of, track, settled).await?;
                     return Ok(None);
                 }
+                Req::Rank { playing, next } => Resp::Ranked { best: self.rank(&playing, &next).await, playing: playing.id },
                 Req::Like { video_id, like } => {
                     ytm::set_like(api, &video_id, like).await?;
                     Resp::Liked { video_id, like }
@@ -1319,7 +1328,7 @@ impl Backend {
     /// Open the next song's stream ahead of time, once the playing one has downloaded.
     /// `song_of`: the music video it stands for, whose song version is what will play.
     /// `track`: the song as listed, for a hi-res source's search.
-    async fn prefetch(&self, video_id: String, song_of: Option<Track>, track: Option<Track>) -> anyhow::Result<()> {
+    async fn prefetch(&self, video_id: String, song_of: Option<Track>, track: Option<Track>, settled: bool) -> anyhow::Result<()> {
         // For the play it was asked during: a skip in the meantime makes it moot.
         let generation = self.audio.status.wanted_gen.load(Ordering::Relaxed);
         // Looked up now, so the play doesn't wait for it.
@@ -1331,17 +1340,90 @@ impl Backend {
         if let Some(s) = playing {
             s.finished().await;
         }
-        if self.audio.status.wanted_gen.load(Ordering::Relaxed) != generation
-            || self.prefetched.lock().unwrap().as_ref().is_some_and(|(id, _)| *id == video_id)
-        {
+        if self.audio.status.wanted_gen.load(Ordering::Relaxed) != generation {
+            return Ok(());
+        }
+        let have = self.prefetched.lock().unwrap().as_ref().filter(|(id, _)| *id == video_id).map(|(_, s)| s.clone());
+        if let Some(shared) = have {
+            if settled {
+                self.audio.status.set_next(&shared);
+            }
             return Ok(());
         }
         log::debug!("prefetch {video_id}");
         let shared = self.open_stream(&video_id, true, meta.as_ref()).await?;
+        if settled {
+            self.audio.status.set_next(&shared);
+        }
         if let Some((_, old)) = self.prefetched.lock().unwrap().replace((video_id, shared)) {
             old.cancel();
         }
         Ok(())
+    }
+
+    /// The one of `next` that goes best after the song playing.
+    async fn rank(&self, playing: &Track, next: &[Track]) -> Option<String> {
+        let generation = self.audio.status.wanted_gen.load(Ordering::Relaxed);
+        let current = || self.audio.status.wanted_gen.load(Ordering::Relaxed) == generation;
+        let shared = self.current.lock().unwrap().as_ref().map(|(_, s)| s.clone())?;
+        shared.finished().await;
+        // It is listened to as it downloads, so this is soon.
+        let mut study = None;
+        for _ in 0..120 {
+            study = shared.study().cloned();
+            if study.is_some() || !current() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        let study = study?;
+        let artist = playing.artist_line();
+        let mut best: Option<(f32, &Track)> = None;
+        for (i, t) in next.iter().enumerate() {
+            if !current() {
+                return None;
+            }
+            let fit = self.facts(t).await.map_or(0.2, |f| crate::beats::fit(&study, &f));
+            // The order there was still counts, and no artist twice in a row.
+            let score = fit - 0.03 * i as f32 - if t.artist_line() == artist { 0.15 } else { 0.0 };
+            log::debug!("rank: {score:.2} {} - {}", t.artist_line(), t.title);
+            if best.is_none_or(|b| score > b.0) {
+                best = Some((score, t));
+            }
+        }
+        best.filter(|_| current()).map(|b| b.1.id.clone())
+    }
+
+    /// A song's tempo, key and loudness: listened to once, then remembered.
+    async fn facts(&self, t: &Track) -> Option<crate::beats::Facts> {
+        if t.duration.is_some_and(|d| d > 15 * 60) {
+            return None;
+        }
+        let path = self.data_dir.join("song_facts.json");
+        if self.facts.lock().unwrap().is_none() {
+            let known = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+            self.facts.lock().unwrap().get_or_insert(known);
+        }
+        if let Some(f) = self.facts.lock().unwrap().as_ref().and_then(|k| k.get(&t.id).copied()) {
+            return Some(f);
+        }
+        // Never through a hi-res source: only its beat matters, not how good it sounds.
+        let shared = tokio::time::timeout(std::time::Duration::from_secs(15), self.open_stream(&t.id, true, None)).await.ok()?.ok()?;
+        let s = shared.clone();
+        let listen = tokio::task::spawn_blocking(move || crate::beats::facts(s));
+        let found = tokio::time::timeout(std::time::Duration::from_secs(20), listen).await;
+        shared.cancel();
+        let found = found.ok()?.ok()??;
+        let mut known = self.facts.lock().unwrap();
+        let known = known.get_or_insert_default();
+        if known.len() >= 5000 {
+            known.clear();
+        }
+        known.insert(t.id.clone(), found);
+        if let Ok(b) = serde_json::to_vec(&*known) {
+            let _ = std::fs::write(&path, b);
+        }
+        Some(found)
     }
 
     async fn lyrics_for(&self, t: &Track) -> LyricsSet {
