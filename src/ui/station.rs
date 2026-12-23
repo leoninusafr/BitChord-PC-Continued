@@ -454,9 +454,9 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
     for k in places {
         let (mut pos, mut radius, mut alpha) = lane.at(k as f32 + off);
         let level = pos.y;
-        // Those beside it float on a slow wave while the music plays.
+        // Those beside it float on a slow wave, barely there, while the music plays.
         let far = (k as f32 + off).abs().min(1.0);
-        pos.y += (turn * 1.1 - (k as f32 + off) * 0.9).sin() * 0.045 * r * run * smooth(0.0, 1.0, far);
+        pos.y += (turn * 0.7 - (k as f32 + off) * 0.9).sin() * 0.012 * r * run * smooth(0.0, 1.0, far);
         if k == 0 {
             // It grows out of the station's own label when the station starts.
             radius *= 0.8 + 0.2 * air;
@@ -486,7 +486,8 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
         let angle = spins.get(&t.id).copied().unwrap_or_default() + (k as f32 + off) * 0.7;
         widgets::paint_disc(ui, id.with(("song", &t.id)), pos, radius, &t.thumbs, angle, Color32::WHITE.gamma_multiply(alpha), if k.abs() <= 1 { 544 } else { 120 });
         // Over the hard edge of the picture.
-        p.circle_stroke(pos, radius, egui::Stroke::new(1.5, Color32::from_black_alpha((120.0 * alpha) as u8)));
+        let rim = if theme::light() { egui::Stroke::new(2.5, theme::bg()) } else { egui::Stroke::new(1.5, Color32::from_black_alpha((120.0 * alpha) as u8)) };
+        p.circle_stroke(pos, radius, rim);
         if k == 0 {
             continue;
         }
@@ -529,20 +530,6 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
     }
     if hub.clicked() && !loading {
         app.actions.push(if on_air { Action::TogglePlay } else { Action::PlayStation(s.id.clone()) });
-    }
-
-    // How far the song is, as a fine ring.
-    let status = &app.audio.status;
-    let total = status.duration().map(|d| d.as_secs_f32()).or(label.as_ref().and_then(|t| t.duration).map(|d| d as f32)).unwrap_or(0.0);
-    let there = air * (1.0 - off.abs() * 3.0).clamp(0.0, 1.0);
-    if on_air && total > 0.0 && there > 0.0 {
-        let done = (app.seek_drag.unwrap_or(status.position_smooth().as_secs_f32()) / total).clamp(0.0, 1.0);
-        p.circle_stroke(c, r + 9.0, egui::Stroke::new(2.5, theme::glass(0.12 * there)));
-        let n = (done * 120.0).ceil() as usize;
-        let pts: Vec<Pos2> = (0..=n).map(|i| c + Vec2::angled((i as f32 / n.max(1) as f32 * done - 0.25) * std::f32::consts::TAU) * (r + 9.0)).collect();
-        if done > 0.0 {
-            p.add(egui::Shape::line(pts, egui::Stroke::new(2.5, theme::with_alpha(accent, there))));
-        }
     }
 
     // Under it: what this is, and the two ways to steer. New words rise into place.
