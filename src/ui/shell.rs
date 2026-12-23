@@ -48,7 +48,7 @@ fn page_mode(look: &crate::preset::Preset) -> crate::preset::BgMode {
 pub fn pages_bg_moves(look: &crate::preset::Preset) -> bool {
     use crate::preset::BgMode;
     let b = &look.background;
-    matches!(page_mode(look), BgMode::Kawarp | BgMode::CoverFullbleed) && b.speed > 0.0 && b.intensity > 0.0
+    !theme::light() && matches!(page_mode(look), BgMode::Kawarp | BgMode::CoverFullbleed) && b.speed > 0.0 && b.intensity > 0.0
 }
 
 /// `only`: paint just this part (the rest is covered by now playing).
@@ -64,9 +64,8 @@ pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64, only: Opti
     let look = app.look();
     let b = &look.background;
     let mode = page_mode(look);
-    // Light pages are the art at full strength under a white wash, a pale tint of the cover.
     let light = theme::light();
-    let dim = if light { 1.0 } else { look.app.page_dim.unwrap_or(b.page_dim).clamp(0.02, 1.0) };
+    let dim = look.app.page_dim.unwrap_or(b.page_dim).clamp(0.02, 1.0);
     // Now playing animates the shader itself, so keep the clock running for it too.
     let animated = matches!(b.mode, BgMode::Kawarp | BgMode::CoverFullbleed) && b.speed > 0.0;
     let moving = app.anim_bg && animated && app.playing();
@@ -77,6 +76,11 @@ pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64, only: Opti
         Some(r) => ui.painter().with_clip_rect(r),
         None => ui.painter().clone(),
     };
+    if light {
+        // Plain white: the covers bring the colour, and nothing moves, so it costs nothing.
+        painter.rect_filled(screen, 0.0, theme::bg());
+        return;
+    }
     painter.rect_filled(screen, 0.0, base_color(app));
     let art = matches!(mode, BgMode::Kawarp | BgMode::CoverStatic | BgMode::CoverFullbleed);
     if let Some(bg) = app.bg.as_ref().filter(|_| art) {
@@ -104,9 +108,7 @@ pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64, only: Opti
     } else {
         vgradient(&painter, screen, theme::with_alpha(app.accent_color(), 0.18 * dim / 0.5), look.solid());
     }
-    if light {
-        painter.rect_filled(screen, 0.0, Color32::from_white_alpha(212));
-    } else if mode != BgMode::Solid {
+    if mode != BgMode::Solid {
         // Keep text readable: darken toward the bottom and under the sidebar.
         vgradient(&painter, screen, theme::shade(0.12), theme::shade(0.55));
     }
@@ -136,7 +138,7 @@ fn nav_bg(ui: &Ui, look: NavLook, rect: Rect, h: f32, s: f32) -> Color32 {
     let icon_fg = theme::lerp_color(theme::text_dim(), theme::text(), (h + s).min(1.0));
     match look.style {
         NavStyle::Pill => {
-            ui.painter().rect_filled(rect, nav_r, theme::glass(0.05 * h + 0.10 * s));
+            ui.painter().rect_filled(rect, nav_r, theme::glass(0.05 * h + if theme::light() { 0.03 * s } else { 0.10 * s }));
             icon_fg
         }
         NavStyle::Accent => {
@@ -230,15 +232,16 @@ fn paint_sidebar_corner_morph(painter: &egui::Painter, rect: Rect, top_cy: f32, 
 /// One layout for both states, so collapsing animates: the panel narrows while icons
 /// and covers keep their column (24 pt from the left) and the labels fade and clip.
 pub fn sidebar(app: &mut App, ui: &mut Ui) {
-    if matches!(app.look().app.sidebar, crate::preset::SidebarStyle::Glass | crate::preset::SidebarStyle::Solid) {
+    if theme::light() {
+        // One flat grey and a hairline where it meets the page.
+        let (r, screen) = (ui.max_rect(), ui.ctx().content_rect());
+        let x = r.right() + 14.0;
+        ui.painter().with_clip_rect(screen).vline(x - 0.5, screen.top()..=screen.bottom(), egui::Stroke::new(1.0, theme::glass(0.07)));
+    } else if matches!(app.look().app.sidebar, crate::preset::SidebarStyle::Glass | crate::preset::SidebarStyle::Solid) {
         let screen = ui.ctx().content_rect();
         let panel_rect = Rect::from_min_max(screen.min, pos2(ui.max_rect().right() + 14.0, ui.max_rect().bottom() + 4.0));
         let top_cy = screen.top() + super::titlebar::top_margin(14, 42.0) as f32 + 18.0;
-        let top_col = if theme::light() {
-            Color32::from_rgba_unmultiplied(245, 246, 250, 225)
-        } else {
-            Color32::from_rgba_unmultiplied(15, 17, 23, 220)
-        };
+        let top_col = Color32::from_rgba_unmultiplied(15, 17, 23, 220);
         paint_sidebar_corner_morph(ui.painter(), panel_rect, top_cy, top_col);
     }
     const ICON_X: f32 = 24.0;
@@ -295,13 +298,13 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         let box_cx = rect.center().x + (icon_cx - rect.center().x) * t;
         let bg_rect = Rect::from_center_size(pos2(box_cx, rect.center().y), vec2(box_w, rect.height()));
         let icon_fg = nav_bg(ui, look, bg_rect, h, s);
-        let icon_col = if is_active { app_accent } else if selected { Color32::WHITE } else { icon_fg };
+        let icon_col = if is_active || (selected && theme::light()) { app_accent } else if selected { theme::strong() } else { icon_fg };
         glyphs::draw(ui, pos2(icon_cx, rect.center().y), size, glyph, icon_col);
         if a > 0.0 {
             let fg = if is_active {
                 app_accent
             } else if selected {
-                Color32::WHITE
+                theme::strong()
             } else {
                 theme::lerp_color(theme::text_dim(), theme::text(), h)
             };
@@ -610,7 +613,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     let title_col = if is_active {
                         accent
                     } else if selected {
-                        Color32::WHITE
+                        theme::strong()
                     } else {
                         theme::text()
                     };
@@ -717,7 +720,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     let right_pad = 16.0;
                     let tx = art_rect.right() + 10.0;
                     let title_w = (rect.right() - tx - right_pad).max(10.0);
-                    let title_col = if is_sp_selected { Color32::WHITE } else { theme::text() };
+                    let title_col = if is_sp_selected { theme::strong() } else { theme::text() };
                     text_at(ui, pos2(tx, rect.top() + 7.0), &sp.name, if is_sp_selected { theme::semibold(13.5) } else { theme::regular(13.5) }, theme::with_alpha(title_col, a), title_w);
                     let sub_txt = if sp.owner.trim().is_empty() { "Playlist" } else { sp.owner.trim() };
                     text_at(ui, pos2(tx, rect.top() + 26.0), sub_txt, theme::regular(12.0), theme::with_alpha(theme::text_dim(), a), title_w);
@@ -823,7 +826,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     // Subtle frosted glass border separating the sidebar from main content ONLY below the horizontal separator (expanded only)
     if t < 0.99 {
         let y_min = sep_y.max(ui.max_rect().top());
-        ui.painter().vline(ui.max_rect().right(), y_min..=ui.max_rect().bottom(), egui::Stroke::new(1.0, theme::glass(0.08 * (1.0 - t))));
+        ui.painter().vline(ui.max_rect().right(), y_min..=ui.max_rect().bottom(), egui::Stroke::new(1.0, theme::glass(if theme::light() { 0.0 } else { 0.08 * (1.0 - t) })));
     }
 }
 
@@ -856,7 +859,8 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
     let dark = !theme::light();
     if let Some(glass) = &app.glass {
         let mut style = if app.liquid_glass { crate::glass::GlassStyle::bar(dark) } else { crate::glass::GlassStyle::frosted(dark, 0.0) };
-        style.left_fade = blend_w;
+        // Light mode has no blend into the sidebar: a hairline parts them.
+        style.left_fade = if dark { blend_w } else { 0.0 };
         style.left_color = [
             sb.r() as f32 / 255.0,
             sb.g() as f32 / 255.0,
@@ -875,7 +879,12 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
         ui.painter().rect_filled(hit_rect, 0.0, theme::glass(0.06));
     }
     let feather = Rect::from_min_max(pos2(hit_rect.left(), hit_rect.bottom()), pos2(hit_rect.right(), hit_rect.bottom() + 14.0));
-    vgradient(ui.painter(), feather, theme::shade(0.24), Color32::TRANSPARENT);
+    // On light pages a shadow here only looks dirty.
+    if dark {
+        vgradient(ui.painter(), feather, theme::shade(0.24), Color32::TRANSPARENT);
+    } else {
+        ui.painter().hline(hit_rect.x_range(), hit_rect.bottom() - 0.5, egui::Stroke::new(1.0, theme::glass(0.06)));
+    }
     // Block pointer pass-through to scrolled content behind the header, while allowing window dragging.
     ui.interact(hit_rect, ui.scope_id().with("top-bar-scrim"), Sense::hover());
     super::titlebar::drag_area(ui, hit_rect, "top-bar");
@@ -1076,7 +1085,7 @@ pub fn top_bar(app: &mut App, ui: &mut Ui, top_rect: Rect) {
     let disc_resp = ui.interact(disc_r, ui.scope_id().with("top-disc"), Sense::click()).on_hover_text("Explore & New Releases").on_hover_cursor(egui::CursorIcon::PointingHand);
     let dh = theme::anim_bool(ui.ctx(), disc_resp.id.with("dh"), disc_resp.hovered(), 0.12);
     ui.painter().circle_filled(disc_r.center(), BTN_RADIUS, theme::glass(if is_new { 0.16 } else { 0.06 + 0.08 * dh }));
-    glyphs::draw(ui, disc_r.center(), 18.0, glyphs::EXPLORE, if is_new { Color32::WHITE } else { theme::lerp_color(theme::text_dim(), theme::text(), dh) });
+    glyphs::draw(ui, disc_r.center(), 18.0, glyphs::EXPLORE, if is_new { theme::strong() } else { theme::lerp_color(theme::text_dim(), theme::text(), dh) });
     if disc_resp.clicked() {
         app.actions.push(Action::Go(Page::New));
     }
@@ -1359,7 +1368,7 @@ pub fn suggestions(app: &mut App, ctx: &egui::Context) {
                 .corner_radius(14)
                 .inner_margin(6)
                 .stroke(egui::Stroke::new(1.0, theme::glass(0.14)))
-                .shadow(egui::epaint::Shadow { offset: [0, 10], blur: 30, spread: 0, color: theme::shade(0.45) })
+                .shadow(egui::epaint::Shadow { offset: [0, 10], blur: 30, spread: 0, color: theme::shadow(0.45) })
                 .show(ui, |ui| {
                     ui.set_width(rect.width() - 12.0);
                     if !ui.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
@@ -2449,7 +2458,7 @@ pub fn toast(app: &mut App, ctx: &egui::Context, now: f64) {
                 .fill(theme::menu_fill())
                 .corner_radius(12)
                 .inner_margin(egui::Margin::symmetric(18, 12))
-                .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: theme::shade(0.45) })
+                .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: theme::shadow(0.45) })
                 .show(ui, |ui| {
                     ui.set_max_width(520.0);
                     ui.label(egui::RichText::new(msg.as_str()).font(theme::regular(14.0)).color(theme::text()));

@@ -1027,7 +1027,7 @@ pub fn since_last(ctx: &egui::Context, id: egui::Id) -> f32 {
 
 /// Soft drop shadow under a rounded rect (e.g. artwork).
 pub fn soft_shadow(ui: &Ui, rect: Rect, radius: f32, blur: f32, alpha: f32) {
-    let s = egui::epaint::Shadow { offset: [0, (blur * 0.35) as i8], blur: blur as u8, spread: 0, color: theme::shade(alpha) };
+    let s = egui::epaint::Shadow { offset: [0, (blur * 0.35) as i8], blur: blur as u8, spread: 0, color: theme::shadow(alpha) };
     ui.painter().add(s.as_shape(rect, CornerRadius::same(radius as u8)));
 }
 

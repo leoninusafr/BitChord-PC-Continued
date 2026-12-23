@@ -17,7 +17,7 @@ pub fn devices_dialog(app: &mut App, ctx: &egui::Context) {
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let resp = ui.allocate_response(screen.size(), Sense::click());
-            ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(150));
+            ui.painter().rect_filled(screen, 0.0, theme::shadow(0.59));
             if resp.clicked() {
                 app.devices_open = false;
             }

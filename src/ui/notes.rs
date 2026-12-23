@@ -161,7 +161,7 @@ pub(super) fn surface() -> egui::Frame {
         .fill(if theme::light() { theme::surface_fill() } else { Color32::from_gray(28) })
         .stroke(Stroke::new(1.0, rule_color()))
         .corner_radius(16)
-        .shadow(egui::epaint::Shadow { offset: [0, 24], blur: 70, spread: 0, color: theme::shade(0.55) })
+        .shadow(egui::epaint::Shadow { offset: [0, 24], blur: 70, spread: 0, color: theme::shadow(0.55) })
 }
 
 fn hline(ui: &mut Ui) {
@@ -197,7 +197,7 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
     let body = app.updater.as_ref().and_then(|u| u.notes(&d.version));
     let (mut close, mut restart) = (false, false);
     let accent = app.accent_color();
-    let modal = egui::Modal::new(egui::Id::unique("release-notes")).frame(surface()).backdrop_color(theme::shade(0.55)).show(ctx, |ui| {
+    let modal = egui::Modal::new(egui::Id::unique("release-notes")).frame(surface()).backdrop_color(theme::shadow(0.55)).show(ctx, |ui| {
         let w = 540.0_f32.min(ctx.content_rect().width() - 48.0);
         ui.set_width(w);
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);

@@ -657,7 +657,7 @@ fn shadow(p: &egui::Painter, c: Pos2, r: f32, alpha: f32) {
     if alpha < 0.02 {
         return;
     }
-    let dark = (if theme::light() { 26.0 } else { 62.0 } * alpha) as u8;
+    let dark = (if theme::light() { 16.0 } else { 62.0 } * alpha) as u8;
     p.add(rings(c + vec2(0.0, r * 0.07), 48, 3, 0.0, |ring, _| {
         [(r * 0.9, Color32::from_black_alpha(dark * 2)), (r * 1.03, Color32::from_black_alpha(dark)), (r * 1.24, Color32::TRANSPARENT)][ring as usize]
     }));

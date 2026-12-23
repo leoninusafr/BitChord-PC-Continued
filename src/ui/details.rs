@@ -190,7 +190,7 @@ fn details_content(app: &mut App, ui: &mut Ui) {
                     let (a_rect, a_resp) = ui.allocate_exact_size(galley.size(), Sense::click());
                     let a_resp = a_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                     let ah = theme::anim_bool(ui.ctx(), a_resp.id.with("ah"), a_resp.hovered(), 0.12);
-                    let a_color = theme::lerp_color(theme::text_dim(), Color32::WHITE, ah);
+                    let a_color = theme::lerp_color(theme::text_dim(), theme::strong(), ah);
                     ui.painter().galley(a_rect.left_top(), galley, a_color);
                     if a_resp.hovered() {
                         ui.painter().hline(a_rect.x_range(), a_rect.bottom() - 1.0, egui::Stroke::new(1.0, a_color));
@@ -273,7 +273,7 @@ fn details_content(app: &mut App, ui: &mut Ui) {
                 let (card_rect, card_resp) = ui.allocate_exact_size(vec2(width, card_h), Sense::click());
                 let card_resp = card_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                 let ch = theme::anim_bool(ui.ctx(), card_resp.id.with("ch"), card_resp.hovered(), 0.15);
-                ui.painter().rect_filled(card_rect, RADIUS, theme::panel(0.48 + 0.12 * ch));
+                ui.painter().rect_filled(card_rect, RADIUS, theme::card(0.48 + 0.12 * ch));
                 if photo_h > 0.0 {
                     let r = Rect::from_min_size(card_rect.min, vec2(width, photo_h));
                     let top = egui::CornerRadius { nw: RADIUS, ne: RADIUS, sw: 0, se: 0 };
@@ -394,7 +394,7 @@ fn details_content(app: &mut App, ui: &mut Ui) {
             let (lyric_rect, lyric_resp) = ui.allocate_exact_size(vec2(width, 140.0), Sense::click());
             let lyric_resp = lyric_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
             let lh = theme::anim_bool(ui.ctx(), lyric_resp.id.with("lh"), lyric_resp.hovered(), 0.15);
-            ui.painter().rect_filled(lyric_rect, 10.0, theme::panel(0.42 + 0.12 * lh));
+            ui.painter().rect_filled(lyric_rect, 10.0, theme::card(0.42 + 0.12 * lh));
             ui.painter().rect_stroke(lyric_rect, 10.0, egui::Stroke::new(1.0, theme::glass(0.12)), egui::StrokeKind::Inside);
 
             let inner_l = lyric_rect.shrink(14.0);
@@ -428,8 +428,8 @@ fn details_content(app: &mut App, ui: &mut Ui) {
                 // Active line (prominent, bold, illuminated in white)
                 if let Some(curr) = lyrics.lines.get(active_idx) {
                     let text = if curr.text.trim().is_empty() { "♫" } else { &curr.text };
-                    let curr_g = super::widgets::galley(ui, text, theme::bold(15.0), Color32::WHITE, inner_l.width());
-                    ui.painter().galley(pos2(inner_l.left(), y_cursor), curr_g, Color32::WHITE);
+                    let curr_g = super::widgets::galley(ui, text, theme::bold(15.0), theme::strong(), inner_l.width());
+                    ui.painter().galley(pos2(inner_l.left(), y_cursor), curr_g, theme::strong());
                     y_cursor += 22.0;
                 }
 
@@ -720,7 +720,7 @@ fn friends_content(app: &mut App, ui: &mut Ui) {
                 }
                 let title_w = (text_right - title_x).max(10.0);
                 let track_fg = if is_hover {
-                    Color32::WHITE
+                    theme::strong()
                 } else {
                     theme::lerp_color(theme::text_dim(), theme::text(), 0.7)
                 };

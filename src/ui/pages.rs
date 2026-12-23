@@ -427,7 +427,7 @@ fn selection_bar(app: &mut App, ctx: &egui::Context, page: &Page, area: Rect) {
                 .fill(theme::menu_fill())
                 .corner_radius(14)
                 .inner_margin(egui::Margin { left: 20, right: 10, top: 8, bottom: 8 })
-                .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: theme::shade(0.45) })
+                .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: theme::shadow(0.45) })
                 .show(ui, |ui| {
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
@@ -2427,7 +2427,7 @@ fn spotify_sync_tab(app: &mut App, ui: &mut Ui, _now: f64) {
     match &account {
         Account::SignedIn { name, library } => {
             let (c_rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 70.0), Sense::hover());
-            ui.painter().rect_filled(c_rect, 12.0, theme::panel(0.35));
+            ui.painter().rect_filled(c_rect, 12.0, theme::inset(0.35));
             ui.painter().rect_stroke(c_rect, 12.0, egui::Stroke::new(1.0, theme::glass(0.1)), egui::StrokeKind::Inside);
             let inner = c_rect.shrink(14.0);
             let cy = inner.center().y;
@@ -2530,7 +2530,7 @@ fn spotify_sync_tab(app: &mut App, ui: &mut Ui, _now: f64) {
         }
         Account::Unknown | Account::Loading => {
             let (c_rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 120.0), Sense::hover());
-            ui.painter().rect_filled(c_rect, 14.0, theme::panel(0.4));
+            ui.painter().rect_filled(c_rect, 14.0, theme::inset(0.4));
             ui.painter().rect_stroke(c_rect, 14.0, egui::Stroke::new(1.0, theme::glass(0.12)), egui::StrokeKind::Inside);
             let inner = c_rect.shrink(18.0);
             ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
@@ -2546,7 +2546,7 @@ fn spotify_sync_tab(app: &mut App, ui: &mut Ui, _now: f64) {
         }
         Account::Failed(err) => {
             let (c_rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 156.0), Sense::hover());
-            ui.painter().rect_filled(c_rect, 14.0, theme::panel(0.4));
+            ui.painter().rect_filled(c_rect, 14.0, theme::inset(0.4));
             ui.painter().rect_stroke(c_rect, 14.0, egui::Stroke::new(1.0, theme::glass(0.12)), egui::StrokeKind::Inside);
             let inner = c_rect.shrink(18.0);
             let badge_r = Rect::from_center_size(pos2(inner.left() + 26.0, inner.top() + 26.0), Vec2::splat(40.0));
@@ -2570,7 +2570,7 @@ fn spotify_sync_tab(app: &mut App, ui: &mut Ui, _now: f64) {
         Account::SignedOut => {
             // Signed out onboarding card
             let (c_rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 160.0), Sense::hover());
-            ui.painter().rect_filled(c_rect, 14.0, theme::panel(0.4));
+            ui.painter().rect_filled(c_rect, 14.0, theme::inset(0.4));
             ui.painter().rect_stroke(c_rect, 14.0, egui::Stroke::new(1.0, theme::glass(0.12)), egui::StrokeKind::Inside);
 
             let inner = c_rect.shrink(18.0);
@@ -2746,8 +2746,8 @@ fn settings_head(app: &mut App, ui: &mut Ui) {
         pos2(title_rect.right() - search_w * 0.5, title_rect.center().y),
         vec2(search_w, 34.0),
     );
-    ui.painter().rect_filled(search_rect, 17.0, theme::glass(0.08));
-    ui.painter().rect_stroke(search_rect, 17.0, egui::Stroke::new(1.0, theme::glass(0.12)), egui::StrokeKind::Inside);
+    ui.painter().rect_filled(search_rect, 17.0, theme::glass(if theme::light() { 0.05 } else { 0.08 }));
+    ui.painter().rect_stroke(search_rect, 17.0, egui::Stroke::new(1.0, theme::glass(if theme::light() { 0.0 } else { 0.12 })), egui::StrokeKind::Inside);
     widgets::icon_at(ui, pos2(search_rect.left() + 16.0, search_rect.center().y), icon::SEARCH, 14.0, theme::text_dim());
     let edit_r = Rect::from_min_max(
         pos2(search_rect.left() + 32.0, search_rect.top() + 7.0),
@@ -2805,7 +2805,7 @@ fn settings_body(app: &mut App, ui: &mut Ui, w: f32) {
                 let r = Rect::from_min_size(pos2(slot.left() - 12.0, top + i as f32 * ROW_H), vec2(NAV_W, ROW_H - 2.0));
                 let resp = widgets::named(ui.interact(r, ui.scope_id().with(("settings-tab", i)), Sense::click()), tab.label()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 let on = shown == Some(tab);
-                let fill = if on { 0.10 } else { 0.05 * ui.ctx().animate_bool(resp.id.with("hover"), resp.hovered()) };
+                let fill = if on { if theme::light() { 0.06 } else { 0.10 } } else { 0.05 * ui.ctx().animate_bool(resp.id.with("hover"), resp.hovered()) };
                 ui.painter().rect_filled(r, 10.0, theme::glass(fill));
                 let color = if on || resp.hovered() { theme::text() } else { theme::text_dim() };
                 ui.painter().text(pos2(r.left() + 12.0, r.center().y), Align2::LEFT_CENTER, tab.label(), theme::semibold(14.5), color);
@@ -3788,7 +3788,7 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
             app.appearance = a;
         }
         divider(ui);
-        setting_row(ui, "Animated background", Some("The album art slowly drifts behind everything."), |ui| {
+        setting_row(ui, "Animated background", Some("The album art slowly drifts behind dark pages and now playing."), |ui| {
             toggle(ui, &mut app.anim_bg, "Animated background");
         });
         divider(ui);
@@ -4341,7 +4341,7 @@ pub(super) fn section_label(ui: &mut Ui, title: &str, value: Option<&str>) {
 
 pub(super) fn settings_card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
     egui::Frame::new()
-        .fill(theme::glass(0.06))
+        .fill(theme::glass(if theme::light() { 0.022 } else { 0.06 }))
         .stroke(egui::Stroke::new(1.0, theme::glass(0.05)))
         .corner_radius(theme::panel_radius())
         .inner_margin(egui::Margin::symmetric(20, 6))

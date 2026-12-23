@@ -12,10 +12,10 @@ const TEXT: Color32 = Color32::from_rgb(242, 240, 245);
 const TEXT_DIM: Color32 = Color32::from_rgb(178, 172, 186);
 const TEXT_FAINT: Color32 = Color32::from_rgb(130, 124, 140);
 /// Light mode's counterparts.
-const BG_LIGHT: Color32 = Color32::from_rgb(246, 244, 248);
-const TEXT_LIGHT: Color32 = Color32::from_rgb(22, 20, 26);
-const TEXT_DIM_LIGHT: Color32 = Color32::from_rgb(86, 82, 94);
-const TEXT_FAINT_LIGHT: Color32 = Color32::from_rgb(124, 118, 132);
+const BG_LIGHT: Color32 = Color32::from_rgb(255, 255, 255);
+const TEXT_LIGHT: Color32 = Color32::from_rgb(29, 29, 31);
+const TEXT_DIM_LIGHT: Color32 = Color32::from_rgb(99, 99, 104);
+const TEXT_FAINT_LIGHT: Color32 = Color32::from_rgb(118, 118, 123);
 /// Default accent until a cover provides one (BitChord mobile signature coral red #FA2D48).
 pub const RED: Color32 = Color32::from_rgb(0xFA, 0x2D, 0x48);
 
@@ -64,7 +64,7 @@ pub fn menu_fill() -> Color32 {
 
 /// Dialogs and cards that float over the page.
 pub fn surface_fill() -> Color32 {
-    if light() { Color32::from_rgb(252, 251, 253) } else { Color32::from_rgb(24, 24, 27) }
+    if light() { Color32::WHITE } else { Color32::from_rgb(24, 24, 27) }
 }
 
 /// Theme preset multiplier for every glass surface (f32 bits; 1.0 by default).
@@ -81,6 +81,32 @@ pub fn glass(a: f32) -> Color32 {
 /// `a`, or in light mode lighter.
 pub fn panel(a: f32) -> Color32 {
     if light() { Color32::from_white_alpha((a.clamp(0.0, 1.0) * 255.0) as u8) } else { shade(a) }
+}
+
+/// The sidebar and the drawers. Light mode sets them apart from the white page with a
+/// cool grey instead of a wash.
+pub fn side(a: f32) -> Color32 {
+    if light() { Color32::from_rgb(245, 245, 247) } else { panel(a) }
+}
+
+/// A card on the sidebar or in a drawer: white on their grey in light mode.
+pub fn card(a: f32) -> Color32 {
+    if light() { panel(a + 0.4) } else { panel(a) }
+}
+
+/// A card on the page: light mode's page is white already, so the card is the grey one.
+pub fn inset(a: f32) -> Color32 {
+    if light() { glass(0.035) } else { panel(a) }
+}
+
+/// The strongest text: what's selected or under the pointer.
+pub fn strong() -> Color32 {
+    if light() { TEXT_LIGHT } else { Color32::WHITE }
+}
+
+/// What dims the page behind a dialog, and shadows: the same black weighs far more on white.
+pub fn shadow(a: f32) -> Color32 {
+    shade(if light() { a * 0.4 } else { a })
 }
 
 /// The active theme's secondary text colour, set with its chrome (read very often).

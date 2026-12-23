@@ -512,7 +512,7 @@ pub fn render_conflict_popup(app: &mut App, ctx: &egui::Context) {
     );
     let modal = egui::Modal::new(egui::Id::unique("playlist-conflict-modal"))
         .frame(super::notes::surface())
-        .backdrop_color(theme::shade(0.55))
+        .backdrop_color(theme::shadow(0.55))
         .show(ctx, |ui| {
             ui.set_width(440.0_f32.min(ctx.content_rect().width() - 48.0));
             egui::Frame::new().inner_margin(egui::Margin { left: 26, right: 26, top: 24, bottom: 22 }).show(ui, |ui| {

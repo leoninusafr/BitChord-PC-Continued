@@ -2079,14 +2079,14 @@ impl eframe::App for App {
             let side_margin = egui::Margin { left: 14, right: 14, top: titlebar::top_margin(16, 32.0), bottom: 4 };
             let side_frame = match app_style.sidebar {
                 SidebarStyle::Glass => egui::Frame::new()
-                    .fill(theme::panel(side_alpha.max(0.35)))
+                    .fill(theme::side(side_alpha.max(0.35)))
                     .inner_margin(side_margin),
                 SidebarStyle::Transparent => egui::Frame::new().inner_margin(side_margin),
                 SidebarStyle::Solid => egui::Frame::new()
                     .fill(look.solid())
                     .inner_margin(side_margin),
                 SidebarStyle::Floating => egui::Frame::new()
-                    .fill(theme::panel(side_alpha.max(0.35)))
+                    .fill(theme::side(side_alpha.max(0.35)))
                     .inner_margin(egui::Margin::symmetric(12, 14)),
             };
             let collapse = shell::sidebar_collapse(self, &ctx);
@@ -2125,7 +2125,7 @@ impl eframe::App for App {
             screen.left()
         };
         if !self.fullscreen && !covered {
-            let right_fill = theme::panel(app_style.sidebar_alpha.clamp(0.0, 1.0).max(0.35));
+            let right_fill = theme::side(app_style.sidebar_alpha.clamp(0.0, 1.0).max(0.35));
             let drawer_top = (titlebar::top_margin(14, 42.0) + 50).min(127);
             let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
             if q > 0.01 {

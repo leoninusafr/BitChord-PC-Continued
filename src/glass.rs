@@ -60,7 +60,7 @@ impl GlassStyle {
             Self {
                 radius: 0.0,
                 blur: 14.0,
-                tint: [0.96, 0.97, 0.99, 0.48],
+                tint: [1.0, 1.0, 1.0, 0.70],
                 refraction: 14.0,
                 dispersion: 0.12,
                 rim: 0.48,
@@ -117,7 +117,7 @@ impl GlassStyle {
         s.rim = if dark { 0.44 } else { 0.54 };
         s.refraction = 18.0;
         s.dispersion = 0.18;
-        s.tint[3] = if dark { 0.30 } else { 0.46 };
+        s.tint[3] = if dark { 0.30 } else { 0.72 };
         s
     }
 
@@ -143,7 +143,7 @@ impl GlassStyle {
             Self {
                 radius,
                 blur: 14.0,
-                tint: [0.95, 0.96, 0.98, 0.78],
+                tint: [1.0, 1.0, 1.0, 0.86],
                 refraction: 0.0,
                 dispersion: 0.0,
                 rim: 0.0,
