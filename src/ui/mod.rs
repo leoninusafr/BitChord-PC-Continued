@@ -1125,6 +1125,11 @@ impl App {
             app.account_avatar = c.avatar;
             app.sidebar_cache = Some(c.playlists).filter(|p| !p.is_empty());
         }
+        // Dev hook: YTM_DETAILS=<px> opens the now playing panel that wide.
+        if let Some(w) = std::env::var("YTM_DETAILS").ok().and_then(|w| w.parse().ok()) {
+            app.details_open = true;
+            app.details_width = w;
+        }
         // Dev hook: YTM_QUEUE opens the queue drawer.
         if std::env::var_os("YTM_QUEUE").is_some() {
             app.queue_open = true;

@@ -223,130 +223,108 @@ fn details_content(app: &mut App, ui: &mut Ui) {
             });
             ui.add_space(16.0);
 
-            // 3. "About the artist" Card: clean, balanced & symmetrical (Spotify Desktop parity)
-            let artist_name = t.artists.first().map(|a| a.name.as_str()).unwrap_or("Artist");
-            let artist_id = t.artists.first().and_then(|a| a.id.clone());
-            let artist_info = artist_id
-                .as_deref()
-                .and_then(|id| app.artist_cache.get(id).or_else(|| app.artist.as_ref().filter(|a| a.id == id)))
-                .cloned();
-            if artist_info.is_none()
-                && let Some(aid) = artist_id.as_deref()
-                && app.artist_waiting.insert(aid.to_owned())
-            {
-                app.backend.request(crate::backend::Req::ArtistSummary(aid.to_owned()));
-            }
-            let subs_text = artist_info
-                .as_ref()
-                .and_then(|a| a.subscribers)
-                .map(|s| format!("{} subscribers", crate::backend::compact(s)));
-            let desc_galley = artist_info
-                .as_ref()
-                .and_then(|a| a.description.as_deref())
-                .map(str::trim)
-                .filter(|d| !d.is_empty())
-                .map(|d| super::widgets::galley_wrapped(ui, d, theme::regular(12.0), theme::text_dim(), (width - 24.0).max(60.0), 3));
-            let desc_h = desc_galley.as_ref().map_or(0.0, |g| g.size().y + 10.0);
-
-            let card_h = 84.0 + desc_h;
-            let (card_rect, card_resp) = ui.allocate_exact_size(vec2(width, card_h), Sense::click());
-            let ch = theme::anim_bool(ui.ctx(), card_resp.id.with("ch"), card_resp.hovered(), 0.15);
-            ui.painter().rect_filled(card_rect, 10.0, theme::panel(0.48 + 0.12 * ch));
-            ui.painter().rect_stroke(card_rect, 10.0, egui::Stroke::new(1.0, theme::glass(0.12)), egui::StrokeKind::Inside);
-
-            let inner = card_rect.shrink(12.0);
-            ui.painter().text(
-                inner.left_top(),
-                Align2::LEFT_TOP,
-                "ABOUT THE ARTIST",
-                theme::bold(10.5),
-                theme::text_faint(),
-            );
-
-            let header_y = inner.top() + 20.0;
-            let avatar_size = 38.0;
-            let avatar_rect = Rect::from_min_size(pos2(inner.left(), header_y), Vec2::splat(avatar_size));
-            if let Some(a) = artist_info.as_ref().filter(|a| !a.banner.is_empty()) {
-                super::widgets::paint_cover(ui, avatar_rect, &a.banner, avatar_size / 2.0, 1.0);
-            } else {
-                ui.painter().circle_filled(avatar_rect.center(), avatar_size / 2.0, theme::glass(0.16));
-                let initial = artist_name.chars().next().unwrap_or('?');
-                ui.painter().text(avatar_rect.center(), Align2::CENTER_CENTER, initial, theme::bold(15.0), Color32::WHITE);
-            }
-
-            // Follow button on the right
-            let is_following = app.followed_artists.contains(artist_name);
-            let btn_w = if is_following { 84.0 } else { 72.0 };
-            let btn_size = vec2(btn_w, 28.0);
-            let btn_rect = Rect::from_min_size(
-                pos2(inner.right() - btn_w, avatar_rect.center().y - 14.0),
-                btn_size,
-            );
-            let bresp = ui.interact(btn_rect, ui.scope_id().with("details-follow-btn"), Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            let bh = theme::anim_bool(ui.ctx(), bresp.id.with("bh"), bresp.hovered(), 0.15);
-            if is_following {
-                ui.painter().rect_filled(btn_rect, 14.0, theme::glass(0.20 + 0.08 * bh));
-                ui.painter().rect_stroke(btn_rect, 14.0, egui::Stroke::new(1.0, theme::glass(0.35)), egui::StrokeKind::Inside);
-                ui.painter().text(
-                    btn_rect.center(),
-                    Align2::CENTER_CENTER,
-                    "Following",
-                    theme::semibold(12.0),
-                    theme::text(),
-                );
-            } else {
-                ui.painter().rect_filled(btn_rect, 14.0, theme::glass(0.10 + 0.10 * bh));
-                ui.painter().rect_stroke(btn_rect, 14.0, egui::Stroke::new(1.0, theme::glass(0.25)), egui::StrokeKind::Inside);
-                ui.painter().text(
-                    btn_rect.center(),
-                    Align2::CENTER_CENTER,
-                    "Follow",
-                    theme::semibold(12.0),
-                    theme::text(),
-                );
-            }
-
-            let name_x = avatar_rect.right() + 10.0;
-            let max_name_w = (btn_rect.left() - name_x - 8.0).max(10.0);
-            let name_g = super::widgets::galley(ui, artist_name, theme::bold(15.0), theme::text(), max_name_w);
-            let name_y = if subs_text.is_some() {
-                avatar_rect.top() + 1.0
-            } else {
-                avatar_rect.center().y - name_g.size().y / 2.0
-            };
-            let name_r = Rect::from_min_size(pos2(name_x, name_y), name_g.size());
-            let an_resp = ui.interact(name_r, ui.scope_id().with("about-artist-name"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-            let anh = theme::anim_bool(ui.ctx(), an_resp.id.with("anh"), an_resp.hovered() || card_resp.hovered(), 0.12);
-            let name_hover = theme::anim_bool(ui.ctx(), an_resp.id.with("nh"), an_resp.hovered(), 0.12);
-            let an_color = theme::lerp_color(theme::text(), Color32::WHITE, anh);
-            ui.painter().galley(name_r.left_top(), name_g, an_color);
-            if name_hover > 0.01 {
-                let uy = name_r.bottom() + 0.5;
-                ui.painter().line_segment(
-                    [pos2(name_r.left(), uy), pos2(name_r.right(), uy)],
-                    egui::Stroke::new(1.0, theme::with_alpha(an_color, name_hover)),
-                );
-            }
-            if let Some(subs) = &subs_text {
-                let subs_g = super::widgets::galley(ui, subs, theme::regular(11.5), theme::text_dim(), max_name_w);
-                ui.painter().galley(pos2(name_x, name_r.bottom() + 2.0), subs_g, theme::text_dim());
-            }
-            if let Some(dg) = desc_galley {
-                ui.painter().galley(pos2(inner.left(), avatar_rect.bottom() + 10.0), dg, theme::text_dim());
-            }
-
-            if bresp.clicked() {
-                if is_following {
-                    app.followed_artists.remove(artist_name);
-                } else {
-                    app.followed_artists.insert(artist_name.to_string());
+            // 3. "About the artist": their photo, then the name, followers and Follow button. Uploads name nobody.
+            if let Some(artist) = t.artists.first() {
+                let artist_name = artist.name.as_str();
+                let artist_id = artist.id.clone();
+                let artist_info = artist_id
+                    .as_deref()
+                    .and_then(|id| app.artist_cache.get(id).or_else(|| app.artist.as_ref().filter(|a| a.id == id)))
+                    .cloned();
+                if artist_info.is_none()
+                    && let Some(aid) = artist_id.as_deref()
+                    && app.artist_waiting.insert(aid.to_owned())
+                {
+                    app.backend.request(crate::backend::Req::ArtistSummary(aid.to_owned()));
                 }
-            } else if (card_resp.clicked() || an_resp.clicked()) && let Some(aid) = artist_id {
-                app.search_pending = false;
-                app.actions.push(Action::Open(Target::Artist(aid)));
+                ui.label(egui::RichText::new("About the artist").font(theme::bold(14.0)).color(theme::text()));
+                ui.add_space(6.0);
+
+                const PAD: f32 = 14.0;
+                const RADIUS: u8 = 10;
+                let inner_w = (width - 2.0 * PAD).max(60.0);
+                let is_following = app.followed_artists.contains(artist_name);
+                let follow_g = super::widgets::galley(ui, if is_following { "Following" } else { "Follow" }, theme::semibold(12.5), theme::text(), inner_w);
+                let btn_h = 30.0;
+                let mut btn_w = follow_g.size().x + 32.0;
+                let followers = artist_info.as_ref().and_then(|a| a.subscribers).map(|s| format!("{} followers", crate::backend::compact(s)));
+                // The button sits beside the name while both fit in full; in a narrower panel it
+                // gets a row of its own, so nothing is cut off.
+                let line_w = |text: &str, font| ui.painter().layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER).size().x;
+                let text_w = line_w(artist_name, theme::bold(16.0)).max(followers.as_deref().map_or(0.0, |f| line_w(f, theme::regular(12.5))));
+                let beside = text_w + 12.0 + btn_w <= inner_w;
+                let name_w = if beside { inner_w - btn_w - 12.0 } else { inner_w };
+                let name_g = super::widgets::galley(ui, artist_name, theme::bold(16.0), theme::text(), name_w);
+                let followers_g = followers.map(|f| super::widgets::galley(ui, &f, theme::regular(12.5), theme::text_dim(), name_w));
+                let desc_g = artist_info
+                    .as_ref()
+                    .and_then(|a| a.description.as_deref())
+                    .map(str::trim)
+                    .filter(|d| !d.is_empty())
+                    .map(|d| super::widgets::galley_wrapped(ui, d, theme::regular(12.5), theme::text_dim(), inner_w, 3));
+
+                // Google crops the photo to the card's shape itself, and keeps faces in the frame.
+                let photo = artist_info.as_ref().and_then(|a| a.banner.iter().max_by_key(|b| b.width)).map(|b| crate::model::photo(&b.url, 960, 720));
+                let photo_h = if photo.is_some() || (artist_info.is_none() && artist_id.is_some()) { (width * 0.75).round() } else { 0.0 };
+                let names_h = name_g.size().y + followers_g.as_ref().map_or(0.0, |g| g.size().y + 2.0);
+                let row_h = if beside { names_h.max(btn_h) } else { names_h + 12.0 + btn_h };
+                let card_h = photo_h + PAD + row_h + desc_g.as_ref().map_or(0.0, |g| g.size().y + 10.0) + PAD;
+
+                let (card_rect, card_resp) = ui.allocate_exact_size(vec2(width, card_h), Sense::click());
+                let card_resp = card_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                let ch = theme::anim_bool(ui.ctx(), card_resp.id.with("ch"), card_resp.hovered(), 0.15);
+                ui.painter().rect_filled(card_rect, RADIUS, theme::panel(0.48 + 0.12 * ch));
+                if photo_h > 0.0 {
+                    let r = Rect::from_min_size(card_rect.min, vec2(width, photo_h));
+                    let top = egui::CornerRadius { nw: RADIUS, ne: RADIUS, sw: 0, se: 0 };
+                    ui.painter().rect_filled(r, top, theme::glass(0.06));
+                    if let Some(url) = &photo {
+                        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                        super::widgets::paint_remote_cornered(ui, url, r, top, whole, Color32::WHITE);
+                    }
+                }
+                ui.painter().rect_stroke(card_rect, RADIUS, egui::Stroke::new(1.0, theme::glass(0.12)), egui::StrokeKind::Inside);
+
+                let left = card_rect.left() + PAD;
+                let row_top = card_rect.top() + photo_h + PAD;
+                let names_top = if beside { row_top + (row_h - names_h) / 2.0 } else { row_top };
+                let name_r = Rect::from_min_size(pos2(left, names_top), name_g.size());
+                ui.painter().galley(name_r.min, name_g, theme::text());
+                if ch > 0.01 {
+                    ui.painter().hline(name_r.x_range(), name_r.bottom() + 0.5, egui::Stroke::new(1.0, theme::with_alpha(theme::text(), ch)));
+                }
+                if let Some(g) = followers_g {
+                    ui.painter().galley(pos2(left, name_r.bottom() + 2.0), g, theme::text_dim());
+                }
+                let btn_rect = if beside {
+                    Rect::from_min_size(pos2(card_rect.right() - PAD - btn_w, row_top + (row_h - btn_h) / 2.0), vec2(btn_w, btn_h))
+                } else {
+                    btn_w = inner_w;
+                    Rect::from_min_size(pos2(left, row_top + names_h + 12.0), vec2(btn_w, btn_h))
+                };
+                let bresp = named(ui.interact(btn_rect, ui.scope_id().with("details-follow-btn"), Sense::click()), if is_following { "Unfollow" } else { "Follow" })
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                let bh = theme::anim_bool(ui.ctx(), bresp.id.with("bh"), bresp.hovered(), 0.15);
+                let (fill, edge) = if is_following { (0.20, 0.35) } else { (0.10, 0.25) };
+                ui.painter().rect_filled(btn_rect, btn_h / 2.0, theme::glass(fill + 0.09 * bh));
+                ui.painter().rect_stroke(btn_rect, btn_h / 2.0, egui::Stroke::new(1.0, theme::glass(edge)), egui::StrokeKind::Inside);
+                ui.painter().galley(btn_rect.center() - follow_g.size() / 2.0, follow_g, theme::text());
+                if let Some(g) = desc_g {
+                    ui.painter().galley(pos2(left, row_top + row_h + 10.0), g, theme::text_dim());
+                }
+
+                if bresp.clicked() {
+                    if is_following {
+                        app.followed_artists.remove(artist_name);
+                    } else {
+                        app.followed_artists.insert(artist_name.to_string());
+                    }
+                } else if card_resp.clicked() && let Some(aid) = artist_id {
+                    app.search_pending = false;
+                    app.actions.push(Action::Open(Target::Artist(aid)));
+                }
+                ui.add_space(16.0);
             }
-            ui.add_space(14.0);
 
             // 4. "Next in queue" (Up Next Peek)
             let next_t = if app.mix_hold().is_some() {

@@ -662,32 +662,6 @@ pub async fn artist(api: &Api, id: &str) -> anyhow::Result<ArtistPage> {
     parse_artist(&v, id).ok_or_else(|| anyhow::anyhow!("YouTube Music returned an empty artist page"))
 }
 
-/// The profile picture of an artist's YouTube channel. YouTube Music only has their banner
-/// photo; the channel's own page has the round one they picked.
-pub async fn channel_avatar(http: &reqwest::Client, channel: &str) -> anyhow::Result<Option<String>> {
-    let body = json!({
-        "context": {"client": {"clientName": "WEB", "clientVersion": "2.20260101.00.00", "hl": "en", "gl": "US"}},
-        "browseId": channel,
-        // The About tab: the smallest page that has it.
-        "params": "EgVhYm91dPIGBAoCEgA%3D",
-    });
-    let v: Value = http
-        .post("https://www.youtube.com/youtubei/v1/browse?prettyPrint=false")
-        .header("Origin", "https://www.youtube.com")
-        .timeout(std::time::Duration::from_secs(5))
-        .json(&body)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
-    Ok(parse_avatar(&v))
-}
-
-fn parse_avatar(v: &Value) -> Option<String> {
-    arr(&v["metadata"]["channelMetadataRenderer"]["avatar"]["thumbnails"]).last()?["url"].as_str().map(str::to_owned)
-}
-
 fn parse_artist(v: &Value, id: &str) -> Option<ArtistPage> {
     let h = ["musicImmersiveHeaderRenderer", "musicVisualHeaderRenderer"].iter().map(|k| &v["header"][*k]).find(|h| !h.is_null())?;
     let name = text(&h["title"])?;
@@ -698,8 +672,6 @@ fn parse_artist(v: &Value, id: &str) -> Option<ArtistPage> {
     let mut page = ArtistPage {
         id: id.to_owned(),
         banner: thumbs(&h["thumbnail"]["musicThumbnailRenderer"]),
-        avatar: None,
-        channel: sub["channelId"].as_str().map(str::to_owned),
         subscribers,
         description: text(&h["description"]),
         top: Vec::new(),
@@ -1800,17 +1772,6 @@ mod tests {
         let t = panel_item(&v["playlistPanelVideoRenderer"]).unwrap();
         assert!(!t.id.is_empty() && !t.title.is_empty());
         assert!(!t.artists.is_empty() && t.album.is_some() && t.duration.is_some());
-    }
-
-    #[test]
-    fn a_channels_picture_is_found() {
-        let v = json!({"metadata": {"channelMetadataRenderer": {"avatar": {"thumbnails": [{"url": "https://yt3.googleusercontent.com/x=s900-c-k"}]}}}});
-        let url = parse_avatar(&v).unwrap();
-        assert_eq!(crate::model::sized(&url, 320), "https://yt3.googleusercontent.com/x=w320-h320-p-l90-rj");
-        assert_eq!(parse_avatar(&json!({})), None);
-        // A wide banner's photo, squared.
-        assert_eq!(crate::model::square_photo("https://yt3.googleusercontent.com/b=w2880-h1200-p-l90-rj").as_deref(), Some("https://yt3.googleusercontent.com/b=w400-h400-p-l90-rj"));
-        assert_eq!(crate::model::square_photo("https://example.com/a.jpg"), None);
     }
 
     #[test]

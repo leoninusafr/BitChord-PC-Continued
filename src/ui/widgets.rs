@@ -1545,6 +1545,11 @@ pub fn shimmer_band(ui: &Ui, r: Rect, radius: f32, time: f64) {
 /// Paint a remote image into `rect`: the skeleton's shimmer while it downloads (not
 /// egui's spinner), then a quick fade-in. One already loaded just shows.
 pub fn paint_remote(ui: &Ui, url: &str, rect: Rect, radius: f32, uv: Rect, tint: Color32) {
+    paint_remote_cornered(ui, url, rect, CornerRadius::same(radius as u8), uv, tint);
+}
+
+/// [`paint_remote`] with each corner's own radius.
+pub fn paint_remote_cornered(ui: &Ui, url: &str, rect: Rect, corners: CornerRadius, uv: Rect, tint: Color32) {
     const FADE: f64 = 0.22;
     let ctx = ui.ctx();
     let now = ctx.input(|i| i.time);
@@ -1563,11 +1568,11 @@ pub fn paint_remote(ui: &Ui, url: &str, rect: Rect, radius: f32, uv: Rect, tint:
             if a < 1.0 {
                 ctx.request_repaint();
             }
-            egui::Image::from_texture(texture).uv(uv).corner_radius(CornerRadius::same(radius as u8)).tint(tint.gamma_multiply(theme::ease_out(a))).paint_at(ui, rect);
+            egui::Image::from_texture(texture).uv(uv).corner_radius(corners).tint(tint.gamma_multiply(theme::ease_out(a))).paint_at(ui, rect);
         }
         Ok(egui::load::TexturePoll::Pending { .. }) => {
             ctx.data_mut(|d| d.insert_temp::<Option<f64>>(id, None));
-            shimmer_band(ui, rect, radius, now);
+            shimmer_band(ui, rect, f32::from(corners.nw), now);
             ctx.request_repaint_after(std::time::Duration::from_millis(66));
         }
         // A failed image keeps its plain placeholder.

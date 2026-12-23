@@ -85,11 +85,14 @@ pub fn sized(url: &str, px: u32) -> String {
     url.to_owned()
 }
 
-/// Google's own square crop of a photo of any shape, which keeps faces in frame.
-pub fn square_photo(url: &str) -> Option<String> {
+/// A Google photo cropped to `w`x`h` by Google itself, which keeps faces in the frame.
+/// Pictures from elsewhere come back as they are.
+pub fn photo(url: &str, w: u32, h: u32) -> String {
     let google = url.contains("googleusercontent.com") || url.contains("ggpht.com");
-    let i = url.rfind('=').filter(|_| google)?;
-    Some(format!("{}=w400-h400-p-l90-rj", &url[..i]))
+    match url.rfind('=').filter(|_| google) {
+        Some(i) => format!("{}=w{w}-h{h}-p-l90-rj", &url[..i]),
+        None => url.to_owned(),
+    }
 }
 
 /// Whether image options like `w120-h120-p-l90-rj` or `s120-c-k-no` ask for a square crop.

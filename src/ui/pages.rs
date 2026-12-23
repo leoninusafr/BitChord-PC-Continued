@@ -1783,10 +1783,10 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     let Some(a) = &app.artist else { return };
     let acts = &mut app.actions;
     let top = &a.top;
-    // Hero banner fading into the page. Only stretch wide landscape banners; square/portrait
-    // profile pictures would be blown up, so those leave a plain gradient card.
+    // Hero banner fading into the page. Only wide landscape photos: square
+    // or portrait ones would be blown up, so those leave a plain card.
     let w = ui.available_width();
-    let hero_h = (w * 0.32).clamp(220.0, 380.0);
+    let hero_h = (w * 0.36).clamp(220.0, 420.0);
     let (hero, _) = ui.allocate_exact_size(vec2(w, hero_h), Sense::hover());
     let banner = a.banner.iter().max_by_key(|t| t.width);
     match banner.filter(|t| t.height > 0 && t.width as f32 / t.height as f32 >= 1.35) {
@@ -1814,29 +1814,9 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
         }
     }
     let fade = Rect::from_min_max(pos2(hero.left(), hero.center().y - 40.0), hero.max);
-    rounded_fade(ui.painter(), fade, 14.0, theme::shade(0.85));
-    let mut base = hero.left_bottom() + vec2(28.0, -6.0);
-    let mut indent = 0.0;
-    // The profile picture, hanging over the banner's lower edge where there's room for
-    // the buttons beside it.
-    if banner.is_some() || a.avatar.is_some() {
-        let size = (hero_h * 0.46).clamp(104.0, 148.0);
-        let hang = if w >= 700.0 { size * 0.36 } else { -20.0 };
-        let r = Rect::from_min_size(pos2(hero.left() + 28.0, hero.bottom() + hang - size), Vec2::splat(size));
-        widgets::soft_shadow(ui, r, size * 0.5, 18.0, 0.4);
-        ui.painter().circle_filled(r.center(), size * 0.5 + 4.0, theme::bg());
-        ui.painter().circle_filled(r.center(), size * 0.5, theme::menu_fill());
-        // Until it arrives the plain disc holds its place.
-        if let Some(url) = &a.avatar {
-            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            widgets::paint_remote(ui, &crate::model::sized(url, 320), r, size * 0.5, whole, Color32::WHITE);
-        }
-        base.x = r.right() + 24.0;
-        if hang > 0.0 {
-            indent = base.x - hero.left();
-        }
-    }
-    let text_w = (hero.right() - 24.0 - base.x).max(120.0);
+    rounded_fade(ui.painter(), fade, 14.0, theme::shade(0.78));
+    let base = hero.left_bottom() + vec2(28.0, -8.0);
+    let text_w = (w - 56.0).max(120.0);
     // Apple letters some artists a wordmark image instead of setting their name in type.
     // Until it downloads (or when there's none) the typed name stands in.
     let drawn = apple.as_ref().and_then(|x| x.logo.as_ref()).is_some_and(|logo| wordmark(ui, base, logo, (w * 0.62).min(text_w)));
@@ -1866,7 +1846,7 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
         }
     }
     if let Some(s) = a.subscribers {
-        ui.painter().text(base - vec2(0.0, 18.0), Align2::LEFT_BOTTOM, format!("{} subscribers", compact(s)), theme::regular(14.0), Color32::from_white_alpha(205));
+        ui.painter().text(base - vec2(0.0, 18.0), Align2::LEFT_BOTTOM, format!("{} followers", compact(s)), theme::regular(14.0), Color32::from_white_alpha(205));
     }
     let name_hit = Rect::from_min_max(pos2(base.x, hero.top()), pos2(hero.right(), base.y));
     let hero_resp = ui.interact(name_hit, ui.scope_id().with(("artist-hero-menu", id)), Sense::click());
@@ -1891,9 +1871,6 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     });
     ui.add_space(16.0);
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        // Beside the picture's lower edge when it hangs over the banner.
-        ui.add_space(indent);
         ui.spacing_mut().item_spacing.x = 10.0;
         play_pill(ui, acts, &Target::Artist(id.to_owned()), top);
         let art_target = Target::Artist(id.to_owned());
