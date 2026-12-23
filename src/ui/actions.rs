@@ -61,7 +61,9 @@ impl App {
                 // All of a playlist that's still coming in, in order or shuffled: the rest follows.
                 let fill = self.page_list().filter(|id| self.receiving(id)).and_then(|id| {
                     let o = self.opened(id).filter(|o| o.c.tracks.len() == tracks.len())?;
-                    Some(QueueFill { id: id.to_owned(), load: o.load, shuffled: o.c.tracks.iter().zip(&tracks).any(|(a, b)| a.id != b.id), ran_out: false })
+                    let sort = self.list_sorts.get(id).copied().unwrap_or_default();
+                    let shuffled = sort.order(&o.c.tracks).into_iter().zip(&tracks).any(|(a, b)| o.c.tracks[a].id != b.id);
+                    Some(QueueFill { id: id.to_owned(), load: o.load, shuffled, sort, ran_out: false })
                 });
                 self.play_from(tracks, i, fill, station);
             }

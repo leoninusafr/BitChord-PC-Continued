@@ -75,10 +75,13 @@ impl App {
             self.queue.shuffle = true;
         }
         let use_shuffle = shuffled || self.queue.shuffle;
+        let sort = if is_album { Default::default() } else { self.list_sorts.get(&id).copied().unwrap_or_default() };
         if use_shuffle {
             shuffle(&mut tracks);
+        } else {
+            tracks = sort.arrange(tracks);
         }
-        let fill = self.receiving(&id).then(|| QueueFill { id: id.clone(), load, shuffled: use_shuffle, ran_out: false });
+        let fill = self.receiving(&id).then(|| QueueFill { id: id.clone(), load, shuffled: use_shuffle, sort, ran_out: false });
         self.queue_source = Some(if is_album { Target::Album(id) } else { Target::Playlist(id) });
         self.play_list_filling(tracks, 0, fill);
     }

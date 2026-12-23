@@ -25,6 +25,7 @@ mod playback;
 mod queue;
 mod responses;
 mod shell;
+mod sort;
 mod station;
 mod titlebar;
 pub use titlebar::{custom as custom_titlebar, set_hwnd as set_titlebar_hwnd};
@@ -707,6 +708,7 @@ pub struct App {
     pub bg_actions: Arc<std::sync::Mutex<Vec<Action>>>,
     pub blocked_tracks: std::collections::HashMap<String, crate::model::BlockedTrack>,
     pub playlist_mru: Vec<String>,
+    pub list_sorts: sort::Sorts,
     pub blocked_artists: std::collections::HashMap<String, crate::model::BlockedArtist>,
     pub spotify_search: Option<(String, Vec<crate::transfer::spotify::Track>, Vec<crate::transfer::spotify::Entry>)>,
     pub playlist_recs: std::collections::HashMap<String, Vec<Track>>,
@@ -1043,6 +1045,7 @@ impl App {
             bg_actions,
             blocked_tracks: get("blocked_tracks").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
             playlist_mru: get("playlist_mru").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
+            list_sorts: get("list_sorts").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
             blocked_artists: get("blocked_artists").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
             spotify_search: None,
             playlist_recs: Default::default(),
@@ -2385,6 +2388,7 @@ impl eframe::App for App {
         storage.set_string("nerd_stats", b(self.nerd_stats));
         storage.set_string("blocked_tracks", serde_json::to_string(&self.blocked_tracks).unwrap_or_default());
         storage.set_string("playlist_mru", serde_json::to_string(&self.playlist_mru).unwrap_or_default());
+        storage.set_string("list_sorts", serde_json::to_string(&self.list_sorts).unwrap_or_default());
         storage.set_string("blocked_artists", serde_json::to_string(&self.blocked_artists).unwrap_or_default());
         let qsrc = match &self.queue_source {
             Some(Target::Playlist(id)) => format!("playlist:{id}"),

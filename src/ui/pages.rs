@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 
 use egui::{Align2, Color32, Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
 
+use super::sort::Sort;
 use super::widgets::{self, RowOpts, card, chip, h_scroll, named, paint_cover, pill, shelf_header, track_row};
 use super::{Action, App, LibTab, Page, Selection, glyphs};
 use crate::backend::compact;
@@ -192,6 +193,7 @@ fn placeholder(app: &mut App, ui: &mut Ui, now: f64, rows: usize, card: f32) {
 pub(super) enum CircleGlyph {
     Char(char),
     More,
+    Sort,
 }
 
 /// A round glass action on a collection header (shuffle, search, more).
@@ -206,6 +208,12 @@ pub(super) fn circle_action(ui: &mut Ui, glyph: CircleGlyph, name: &str, active:
     let color = theme::lerp_color(theme::text_dim(), theme::text(), h.max(active as u8 as f32));
     match glyph {
         CircleGlyph::Char(g) => widgets::icon_at(ui, rect.center(), g, 16.0, color),
+        CircleGlyph::Sort => {
+            for (y, w) in [(-5.0, 7.5), (0.0, 5.0), (5.0, 2.5)] {
+                let c = rect.center() + vec2(0.0, y);
+                ui.painter().line_segment([c - vec2(w, 0.0), c + vec2(w, 0.0)], egui::Stroke::new(1.8, color));
+            }
+        }
         CircleGlyph::More => {
             for i in -1..=1 {
                 ui.painter().circle_filled(rect.center() + vec2(i as f32 * 5.2, 0.0), 1.8, color);
@@ -291,16 +299,20 @@ struct ListCtx<'a> {
     sel: &'a mut Selection,
     page: &'a Page,
     own: bool,
+    /// Which of the songs are shown, and in what order (all as they are: `None`). Picks and
+    /// removals still go by their place in the whole list.
+    order: Option<&'a [usize]>,
 }
 
 /// A long song list; only the rows on screen are built. Clicking one plays `tracks` from it,
 /// or picks it while selecting: Ctrl-click picks one song, Shift-click a run of them.
 #[allow(clippy::too_many_arguments)]
 fn list(ui: &mut Ui, rows: &Rows, liked: &HashSet<String>, tracks: &[Track], show_album: bool, number: impl Fn(usize, &Track) -> Option<usize>, cx: ListCtx, acts: &mut Vec<Action>) {
-    let ListCtx { sel, page, own } = cx;
+    let ListCtx { sel, page, own, order } = cx;
     let selecting = sel.on(page);
     let mods = ui.input(|i| i.modifiers);
-    widgets::visible_rows(ui, tracks.len(), |ui, i| {
+    widgets::visible_rows(ui, order.map_or(tracks.len(), <[usize]>::len), |ui, row| {
+        let i = order.map_or(row, |o| o[row]);
         let t = &tracks[i];
         let o = RowOpts {
             selected: selecting.then(|| sel.rows.contains(&i)),
@@ -309,12 +321,62 @@ fn list(ui: &mut Ui, rows: &Rows, liked: &HashSet<String>, tracks: &[Track], sho
         };
         if track_row(ui, t, &o, acts).clicked() {
             if selecting || mods.command || mods.shift {
-                sel.pick(page, i, mods.shift);
+                // A run goes by what's on screen.
+                match order.and_then(|o| Some((o, o.iter().position(|x| Some(*x) == sel.anchor)?))) {
+                    Some((o, from)) if mods.shift && sel.page.as_ref() == Some(page) => sel.rows.extend(&o[from.min(row)..=from.max(row)]),
+                    _ => sel.pick(page, i, mods.shift && order.is_none()),
+                }
             } else {
-                acts.push(if o.current { Action::TogglePlay } else { Action::Play(tracks.to_vec(), i) });
+                acts.push(if o.current { Action::TogglePlay } else { Action::Play(order.map_or_else(|| tracks.to_vec(), |o| o.iter().map(|&i| tracks[i].clone()).collect()), row) });
             }
         }
     });
+}
+
+/// A playlist's order, worked out again only when its songs or the way of sorting change.
+fn sorted(ui: &Ui, id: &str, sort: Sort, tracks: &[Track]) -> Option<std::sync::Arc<Vec<usize>>> {
+    use std::hash::{Hash, Hasher};
+    if sort == Sort::Playlist {
+        return None;
+    }
+    let mut h = std::hash::DefaultHasher::new();
+    sort.hash(&mut h);
+    tracks.iter().for_each(|t| t.id.hash(&mut h));
+    let (key, now) = (egui::Id::unique(("list-order", id)), h.finish());
+    if let Some((was, order)) = ui.data(|d| d.get_temp::<(u64, std::sync::Arc<Vec<usize>>)>(key))
+        && was == now
+    {
+        return Some(order);
+    }
+    let order = std::sync::Arc::new(sort.order(tracks));
+    ui.data_mut(|d| d.insert_temp(key, (now, order.clone())));
+    Some(order)
+}
+
+/// The ways to sort a playlist, under its button. Returns the one picked.
+fn sort_menu(button: &egui::Response, id: &str, sort: Sort) -> Option<Sort> {
+    let mut pick = None;
+    egui::Popup::menu(button).show(|ui| {
+        ui.set_width(190.0);
+        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        ui.add_space(4.0);
+        for s in Sort::ALL {
+            if option_row(ui, s.label(id), s == sort).clicked() {
+                pick = Some(s);
+                ui.close();
+            }
+        }
+        ui.add_space(4.0);
+    });
+    pick
+}
+
+fn set_sort(sorts: &mut super::sort::Sorts, id: &str, sort: Sort) {
+    if sort == Sort::Playlist {
+        sorts.remove(id);
+    } else {
+        sorts.insert(id.to_owned(), sort);
+    }
 }
 
 /// A list page's "Select" button: turns select mode on and off.
@@ -1316,6 +1378,8 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     let is_album = c.is_album;
     let filter_on = app.coll_search.as_ref().is_some_and(|(fid, _)| fid == id);
     let selecting = app.selection.on(&app.page);
+    let sort = if is_album { Sort::Playlist } else { app.list_sorts.get(id).copied().unwrap_or_default() };
+    let order = sorted(ui, id, sort, tracks);
     let mut toggle_search = false;
     let mut start_select = false;
     let mut stop_select = false;
@@ -1385,7 +1449,11 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
             let owned = !is_album && c.owned;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
+                let before = acts.len();
                 play_pill(ui, acts, &target, tracks);
+                if let Some(Action::Play(list, _)) = acts.get_mut(before) {
+                    *list = sort.arrange(std::mem::take(list));
+                }
                 if circle_action(ui, CircleGlyph::Char(icon::SHUFFLE), "Shuffle", shuf_on).clicked() {
                     if !shuf_on && !same_source && !tracks.is_empty() {
                         acts.push(Action::PlayCollection(target.clone(), true));
@@ -1424,6 +1492,12 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                 }
                 if circle_action(ui, CircleGlyph::Char(icon::SEARCH), "Search in this list", filter_on).clicked() {
                     toggle_search = true;
+                }
+                if !is_album && !tracks.is_empty() {
+                    let b = circle_action(ui, CircleGlyph::Sort, "Sort", sort != Sort::Playlist);
+                    if let Some(s) = sort_menu(&b, id, sort) {
+                        set_sort(&mut app.list_sorts, id, s);
+                    }
                 }
                 let more = circle_action(ui, CircleGlyph::More, "More", false);
                 egui::Popup::menu(&more).show(|ui| {
@@ -1538,23 +1612,19 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
         app.coll_search = None;
     }
     let needle = app.coll_search.as_ref().filter(|(fid, _)| fid == id).map(|(_, q)| q.trim().to_lowercase()).unwrap_or_default();
-    let filtered: Vec<Track> = if needle.is_empty() {
-        Vec::new()
-    } else {
-        c.tracks
-            .iter()
-            .filter(|t| {
-                t.title.to_lowercase().contains(&needle)
-                    || t.artist_line().to_lowercase().contains(&needle)
-                    || t.album.as_ref().is_some_and(|a| a.name.to_lowercase().contains(&needle))
-            })
-            .cloned()
-            .collect()
+    let hit = |t: &Track| {
+        t.title.to_lowercase().contains(&needle)
+            || t.artist_line().to_lowercase().contains(&needle)
+            || t.album.as_ref().is_some_and(|a| a.name.to_lowercase().contains(&needle))
     };
-    let shown: &[Track] = if needle.is_empty() { tracks } else { &filtered };
+    let filtered: Option<Vec<usize>> = (!needle.is_empty()).then(|| match &order {
+        Some(o) => o.iter().copied().filter(|&i| hit(&tracks[i])).collect(),
+        None => (0..tracks.len()).filter(|&i| hit(&tracks[i])).collect(),
+    });
+    let order = filtered.as_deref().or(order.as_ref().map(|o| o.as_slice()));
     let number = |i: usize, t: &Track| is_album.then(|| t.track_nr.map_or(i + 1, |n| n as usize));
     let own = app.logged_in && c.owned && !is_album;
-    list(ui, &rows, &app.liked, shown, !is_album, number, ListCtx { sel: &mut app.selection, page: &app.page, own }, acts);
+    list(ui, &rows, &app.liked, tracks, !is_album, number, ListCtx { sel: &mut app.selection, page: &app.page, own, order }, acts);
     if more {
         widgets::skeleton_rows(ui, now, 3);
     }
@@ -1953,7 +2023,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 return;
             }
             let Some(h) = &app.history else { return };
-            list(ui, &rows, &app.liked, h, true, plain, ListCtx { sel: &mut app.selection, page: &app.page, own: false }, &mut app.actions);
+            list(ui, &rows, &app.liked, h, true, plain, ListCtx { sel: &mut app.selection, page: &app.page, own: false, order: None }, &mut app.actions);
         }
         LibTab::Uploads => {
             ui.horizontal(|ui| {
@@ -1978,7 +2048,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 ui.add_space(20.0);
                 ui.label(RichText::new("No uploads yet").color(theme::text_dim()));
             }
-            list(ui, &rows, &app.liked, up, true, plain, ListCtx { sel: &mut app.selection, page: &app.page, own: false }, &mut app.actions);
+            list(ui, &rows, &app.liked, up, true, plain, ListCtx { sel: &mut app.selection, page: &app.page, own: false, order: None }, &mut app.actions);
         }
         // Liked Music, kept like any playlist.
         LibTab::Songs => {
@@ -1989,15 +2059,21 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
             let more = app.receiving(super::LIKED_MUSIC);
             let Some(o) = app.lists.get(super::LIKED_MUSIC) else { return };
             let liked = &o.c.tracks;
+            let sort = app.list_sorts.get(super::LIKED_MUSIC).copied().unwrap_or_default();
+            let order = sorted(ui, super::LIKED_MUSIC, sort, liked);
             if !liked.is_empty() {
                 ui.horizontal(|ui| {
                     if pill(ui, "Play", Some(icon::PLAY), true).clicked() {
-                        app.actions.push(Action::Play(liked.clone(), 0));
+                        app.actions.push(Action::Play(sort.arrange(liked.clone()), 0));
                     }
                     if pill(ui, "Shuffle", Some(icon::SHUFFLE), false).clicked() {
                         let mut t = liked.clone();
                         super::shuffle(&mut t);
                         app.actions.push(Action::Play(t, 0));
+                    }
+                    let b = circle_action(ui, CircleGlyph::Sort, "Sort", sort != Sort::Playlist);
+                    if let Some(s) = sort_menu(&b, super::LIKED_MUSIC, sort) {
+                        set_sort(&mut app.list_sorts, super::LIKED_MUSIC, s);
                     }
                     select_pill(ui, &mut app.selection, &app.page);
                 });
@@ -2008,7 +2084,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 ui.add_space(4.0);
                 ui.label(RichText::new("Songs you like will appear here.").font(theme::regular(13.5)).color(theme::text_faint()));
             }
-            list(ui, &rows, &app.liked, liked, true, plain, ListCtx { sel: &mut app.selection, page: &app.page, own: false }, &mut app.actions);
+            list(ui, &rows, &app.liked, liked, true, plain, ListCtx { sel: &mut app.selection, page: &app.page, own: false, order: order.as_ref().map(|o| o.as_slice()) }, &mut app.actions);
             if more {
                 widgets::skeleton_rows(ui, now, 3);
             }
@@ -2320,7 +2396,7 @@ fn spotify_sync_tab(app: &mut App, ui: &mut Ui, _now: f64) {
         }).filter(|t| needle.is_empty() || t.title.to_lowercase().contains(&needle) || t.artist_line().to_lowercase().contains(&needle)).collect();
 
         let rows = Rows::new(app, _now);
-        list(ui, &rows, &app.liked, &model_tracks, false, |i, _| Some(i + 1), ListCtx { sel: &mut app.selection, page: &app.page, own: false }, &mut app.actions);
+        list(ui, &rows, &app.liked, &model_tracks, false, |i, _| Some(i + 1), ListCtx { sel: &mut app.selection, page: &app.page, own: false, order: None }, &mut app.actions);
         return;
     }
 
@@ -2534,7 +2610,7 @@ fn downloads(app: &mut App, ui: &mut Ui, now: f64) {
     });
     ui.add_space(12.0);
     let rows = Rows::new(app, now);
-    list(ui, &rows, &app.liked, &songs, true, |_, _| None, ListCtx { sel: &mut app.selection, page: &app.page, own: false }, &mut app.actions);
+    list(ui, &rows, &app.liked, &songs, true, |_, _| None, ListCtx { sel: &mut app.selection, page: &app.page, own: false, order: None }, &mut app.actions);
 }
 
 // ------------------------------------------------------------------ settings

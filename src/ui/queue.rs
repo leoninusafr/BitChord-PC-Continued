@@ -2,6 +2,7 @@
 //! still coming in. Only the state: the app starts the songs these pick, prefetches,
 //! and asks for radio.
 
+use super::sort::Sort;
 use crate::model::Track;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -18,6 +19,8 @@ pub struct QueueFill {
     pub id: String,
     pub load: u64,
     pub shuffled: bool,
+    /// The order it's played in when it isn't shuffled.
+    pub sort: Sort,
     pub ran_out: bool,
 }
 
@@ -287,7 +290,7 @@ impl Queue {
     /// page that does still says whether playback was waiting for it.
     pub fn fill_from(&mut self, id: &str, load: u64, tracks: Vec<Track>, more: bool, playing_it: bool) -> Option<Filled> {
         let fill = self.fill.as_mut().filter(|f| f.id == id && f.load == load)?;
-        let (shuffled, ran_out) = (fill.shuffled, std::mem::take(&mut fill.ran_out));
+        let (shuffled, sort, ran_out) = (fill.shuffled, fill.sort, std::mem::take(&mut fill.ran_out));
         if !more {
             self.fill = None;
         }
@@ -295,11 +298,15 @@ impl Queue {
             return None;
         }
         let was_at_end = self.at_end();
-        self.tracks.extend(tracks);
+        // Past the next song: it may be loading already.
+        let from = self.index.map_or(0, |i| i + if was_at_end { 1 } else { 2 }).min(self.tracks.len());
         if shuffled {
-            // Mixed into what's still to come, past the next song (it may be loading already).
-            let from = self.index.map_or(0, |i| i + if was_at_end { 1 } else { 2 }).min(self.tracks.len());
+            // Mixed into what's still to come.
+            self.tracks.extend(tracks);
             super::shuffle(&mut self.tracks[from..]);
+        } else {
+            let coming = self.tracks.split_off(from);
+            self.tracks.extend(sort.join(coming, tracks));
         }
         Some(Filled { ran_out, was_at_end })
     }
@@ -315,7 +322,7 @@ impl Queue {
 
 #[cfg(test)]
 mod tests {
-    use super::{Queue, QueueFill, Repeat, Track};
+    use super::{Queue, QueueFill, Repeat, Sort, Track};
 
     fn track(id: &str) -> Track {
         Track { id: id.into(), title: id.into(), artists: vec![], album: None, duration: None, thumbs: vec![], track_nr: None, plays: None, music_video: false }
@@ -332,7 +339,7 @@ mod tests {
     }
 
     fn filling(id: &str, load: u64, shuffled: bool) -> Option<QueueFill> {
-        Some(QueueFill { id: id.into(), load, shuffled, ran_out: false })
+        Some(QueueFill { id: id.into(), load, shuffled, sort: Sort::Playlist, ran_out: false })
     }
 
     #[test]
@@ -410,6 +417,15 @@ mod tests {
         assert!(q.add_radio("seed", vec![track("seed"), track("a"), track("b"), track("c")]));
         assert_eq!(ids(&q), ["seed", "a", "b", "c"]);
         assert!(!q.add_radio("seed", vec![track("d")]));
+    }
+
+    #[test]
+    fn a_sorted_playlist_still_coming_in_stays_sorted() {
+        let mut q = Queue::new(Repeat::Off);
+        q.replace(vec![track("b"), track("d"), track("f")], 0, Some(QueueFill { id: "PL1".into(), load: 3, shuffled: false, sort: Sort::Title, ran_out: false }));
+        q.fill_from("PL1", 3, vec![track("e"), track("a")], false, true).unwrap();
+        // The next song stays: it may be loading already.
+        assert_eq!(ids(&q), ["b", "d", "a", "e", "f"]);
     }
 
     #[test]
