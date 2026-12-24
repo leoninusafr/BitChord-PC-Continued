@@ -306,6 +306,8 @@ pub enum Resp {
     ArtistSignature { key: String, signature: Option<crate::artist_signature::Signature> },
     Radio { seed: String, tracks: Vec<Track> },
     Station { ask: u64, tracks: Vec<Track> },
+    /// Songs that turned out to be made with AI.
+    MadeWithAi(Vec<String>),
     StationSearch { query: String, tracks: Vec<Track> },
     PlaylistRecommendations { playlist_id: String, tracks: Vec<Track> },
     /// What was asked to play (a `Req::PlayCollection`), and its songs.
@@ -514,6 +516,9 @@ pub struct Backend {
     songs: Arc<std::sync::Mutex<std::collections::HashMap<String, SongCell>>>,
     anti_ai: Arc<std::sync::atomic::AtomicBool>,
     ai_artists: Arc<std::sync::RwLock<std::collections::HashSet<String>>>,
+    /// Songs asked about: whether YouTube says they were made with AI. Those that were are
+    /// kept for the next launch.
+    ai_songs: Arc<std::sync::Mutex<Option<std::collections::HashMap<String, bool>>>>,
     visionos_403_until: Arc<std::sync::Mutex<Option<std::time::Instant>>>,
 }
 
@@ -541,7 +546,7 @@ impl Backend {
         {
             log::warn!("proxy relay: {e:#}");
         }
-        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), facts: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), hires: Default::default(), atmos: Default::default(), reverted: Default::default(), songs: Default::default(), anti_ai: Arc::new(std::sync::atomic::AtomicBool::new(true)), ai_artists: Default::default(), visionos_403_until: Default::default() };
+        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), facts: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), hires: Default::default(), atmos: Default::default(), reverted: Default::default(), songs: Default::default(), anti_ai: Arc::new(std::sync::atomic::AtomicBool::new(true)), ai_artists: Default::default(), ai_songs: Default::default(), visionos_403_until: Default::default() };
         backend.keep_signed_in();
         backend.load_ai_blocklist();
         Ok(backend)
@@ -778,6 +783,102 @@ impl Backend {
         });
     }
 
+    /// Which of these songs YouTube says were made with AI. Few at a time; the answers are
+    /// kept, and one that doesn't come leaves the song alone.
+    async fn made_with_ai(&self, ids: Vec<String>) -> Vec<String> {
+        const AT_ONCE: usize = 5;
+        let path = self.data_dir.join("ai_songs.json");
+        let (mut found, mut ask) = (Vec::new(), Vec::new());
+        {
+            let mut known = self.ai_songs.lock().unwrap();
+            let known = known.get_or_insert_with(|| {
+                let kept: Vec<String> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+                kept.into_iter().map(|id| (id, true)).collect()
+            });
+            for id in ids {
+                match known.get(&id) {
+                    Some(true) => found.push(id),
+                    Some(false) => {}
+                    None => ask.push(id),
+                }
+            }
+        }
+        let mut ask = ask.into_iter();
+        let mut tasks = tokio::task::JoinSet::new();
+        let mut new = false;
+        loop {
+            while tasks.len() < AT_ONCE
+                && let Some(id) = ask.next()
+            {
+                let http = self.http();
+                tasks.spawn(async move {
+                    let mut answer = crate::innertube::made_with_ai(&http, &id).await;
+                    if answer.is_err() {
+                        // The odd connection fails; the next one mostly doesn't.
+                        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                        answer = crate::innertube::made_with_ai(&http, &id).await;
+                    }
+                    (answer, id)
+                });
+            }
+            let Some(done) = tasks.join_next().await else { break };
+            match done {
+                Ok((Ok(ai), id)) => {
+                    self.ai_songs.lock().unwrap().get_or_insert_default().insert(id.clone(), ai);
+                    if ai {
+                        new = true;
+                        found.push(id);
+                    }
+                }
+                Ok((Err(e), id)) => log::debug!("anti-ai: {id}: {e:#}"),
+                Err(_) => {}
+            }
+        }
+        if new {
+            let kept: Vec<String> = self.ai_songs.lock().unwrap().iter().flatten().filter(|(_, ai)| **ai).map(|(id, _)| id.clone()).collect();
+            if let Ok(b) = serde_json::to_vec(&kept) {
+                let _ = std::fs::write(&path, b);
+            }
+        }
+        found
+    }
+
+    /// Songs picked for the listener, without those made with AI. The `first` ones are asked
+    /// about now, if it's quick; the rest meanwhile (`Resp::MadeWithAi`), so nobody waits.
+    async fn without_ai(&self, tracks: &mut Vec<Track>, first: usize) {
+        if !self.anti_ai.load(std::sync::atomic::Ordering::Relaxed) || tracks.is_empty() {
+            return;
+        }
+        let ids: Vec<String> = tracks.iter().map(|t| t.id.clone()).collect();
+        let drop_known = |tracks: &mut Vec<Track>| {
+            if let Some(known) = self.ai_songs.lock().unwrap().as_ref() {
+                tracks.retain(|t| known.get(&t.id) != Some(&true));
+            }
+        };
+        // Until those in front are all fine: behind one that goes, the next may be AI's too.
+        let until = tokio::time::Instant::now() + std::time::Duration::from_millis(2500);
+        while first > 0 {
+            let soon = tracks.iter().take(first).map(|t| t.id.clone()).collect();
+            let asked = tokio::time::timeout_at(until, self.made_with_ai(soon)).await;
+            drop_known(tracks);
+            if asked.map_or(true, |found| found.is_empty()) {
+                break;
+            }
+        }
+        drop_known(tracks);
+        let this = self.clone();
+        self.rt.spawn(async move {
+            // The songs themselves go out first.
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            let found = this.made_with_ai(ids).await;
+            if !found.is_empty() {
+                log::info!("anti-ai: {} songs were made with AI", found.len());
+                let _ = this.tx.send(Resp::MadeWithAi(found));
+                this.wake();
+            }
+        });
+    }
+
     /// The radios of several songs, at once. One that fails is left out.
     async fn radios(&self, seeds: Vec<Track>, me: bool) -> Vec<Vec<Track>> {
         let mut tasks = tokio::task::JoinSet::new();
@@ -921,10 +1022,11 @@ impl Backend {
                     let (radio_res, similar_artists) = tokio::join!(radio_fut, sim_fut);
                     let mut tracks = radio_res?;
                     let filter_ai = self.anti_ai.load(std::sync::atomic::Ordering::Relaxed);
-                    let ai_set = self.ai_artists.read().unwrap();
                     // The radio starts with its seed, which is playing already.
-                    tracks.retain(|t| t.id != *from && !t.music_video && (!filter_ai || !is_ai_slop(t, &ai_set)));
-                    drop(ai_set);
+                    {
+                        let ai_set = self.ai_artists.read().unwrap();
+                        tracks.retain(|t| t.id != *from && !t.music_video && (!filter_ai || !is_ai_slop(t, &ai_set)));
+                    }
                     // Keep tracks that share an artist or similar-style artist near the front so autoplay drifts less.
                     let seed_artists: std::collections::HashSet<String> = song_of
                         .as_ref()
@@ -957,6 +1059,7 @@ impl Backend {
                         }
                         tracks = merged;
                     }
+                    self.without_ai(&mut tracks, 0).await;
                     Resp::Radio { seed, tracks }
                 }
                 Req::Station { ask, seeds, blocked, queued, recent, start } => {
@@ -987,6 +1090,7 @@ impl Backend {
                             tracks.insert(4 + turn % 5, seed);
                         }
                     }
+                    self.without_ai(&mut tracks, if start { 4 } else { 0 }).await;
                     Resp::Station { ask, tracks }
                 }
                 Req::StationSearch(query) => {
@@ -2209,60 +2313,21 @@ pub fn art_url(t: &Track) -> Option<String> {
 
 /// Heuristic + community blocklist Anti-AI filter (inspired by Spicetify Spotify-AI-Band-Blocker /
 fn has_ai_marker(s: &str) -> bool {
+    // Whole words: "studio" and "audio" end in one of the makers' names, and a "Hawaii song"
+    // isn't an AI song.
     const MARKERS: &[&str] = &[
-        "ai cover",
-        "ai version",
-        "ai generated",
-        "ai-generated",
-        "ai music",
-        "ai-music",
-        "aimusic",
-        "ai remix",
-        "ai slop",
-        "ai song",
-        "ai artist",
-        "ai beats",
-        "ai beat",
-        "ai lofi",
-        "ai lo-fi",
-        "ai jazz",
-        "ai chill",
-        "ai ambient",
-        "ai reggae",
-        "ai dub",
-        "generated by ai",
-        "a.i. cover",
-        "a.i. version",
-        "made with suno",
-        "made with udio",
-        "made with treblo",
-        "suno ai",
-        "suno.com",
-        "suno",
-        "udio ai",
-        "udio.com",
-        "udio",
-        "treblo",
-        "riffusion",
-        "boomy",
-        "mubert",
-        "soundraw",
-        "aiva",
-        "musicgen",
-        "musiclm",
-        "elevenlabs",
-        "eleven music",
-        "producer.ai",
-        "sonauto",
-        "weights.gg",
-        "jukebox ai",
-        "stable audio",
-        "artificial intelligence",
-        "(ai)",
-        "[ai]",
+        "ai cover", "ai covers", "ai version", "ai generated", "ai music", "aimusic", "ai remix", "ai slop", "ai song", "ai songs", "ai artist",
+        "ai beats", "ai beat", "ai lofi", "ai lo fi", "ai jazz", "ai chill", "ai ambient", "ai reggae", "ai dub", "generated by ai",
+        "a i cover", "a i version", "made with suno", "made with udio", "made with treblo", "suno ai", "suno com", "udio ai", "udio com",
+        "udio", "treblo", "riffusion", "mubert", "soundraw", "musicgen", "musiclm", "elevenlabs", "eleven music", "producer ai",
+        "sonauto", "weights gg", "jukebox ai", "stable audio", "artificial intelligence",
     ];
     let lower = s.to_lowercase();
-    MARKERS.iter().any(|m| lower.contains(m))
+    if ["(ai)", "[ai]", "(suno)", "[suno]"].iter().any(|m| lower.contains(m)) {
+        return true;
+    }
+    let words = format!(" {} ", lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "));
+    MARKERS.iter().any(|m| words.contains(&format!(" {m} ")))
 }
 
 fn is_ai_artist_name(name: &str) -> bool {
@@ -2389,5 +2454,20 @@ mod explore_tests {
         assert!(!saved_playlist_visible(&item("SE", "Auto playlist • 0 episodes")));
         assert!(saved_playlist_visible(&item("SE", "Auto playlist • 2 episodes")));
         assert!(saved_playlist_visible(&item("PLcustom", "Playlist")));
+    }
+}
+
+#[cfg(test)]
+mod ai_tests {
+    use super::has_ai_marker;
+
+    #[test]
+    fn ai_is_told_from_words_that_contain_it() {
+        for s in ["Hello (AI Cover)", "Song [Suno]", "Made with Suno", "Udio", "Best AI-Generated Jazz", "A.I. Cover"] {
+            assert!(has_ai_marker(s), "{s}");
+        }
+        for s in ["Studio Version", "Official Audio", "Hawaii Songs", "Shanghai Jazz", "Suno Na Sangemarmar", "Thai Beats", "Aivars"] {
+            assert!(!has_ai_marker(s), "{s}");
+        }
     }
 }

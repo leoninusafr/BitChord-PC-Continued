@@ -288,6 +288,19 @@ impl Queue {
         was_at_end
     }
 
+    /// Take these songs out of what's still to come, where the app picked it: autoplay's part,
+    /// or all of it (`free`: a station's). Those put there by hand stay. How many went.
+    pub fn drop_picked(&mut self, ids: &[String], free: bool) -> usize {
+        let from = self.index.map_or(0, |i| i + 1).max(if free { 0 } else { self.radio_start.unwrap_or(usize::MAX) });
+        let before = self.tracks.len();
+        let (mut i, pinned) = (0, &self.pinned);
+        self.tracks.retain(|t| {
+            i += 1;
+            i <= from || !ids.contains(&t.id) || pinned.contains(&t.id)
+        });
+        before - self.tracks.len()
+    }
+
     /// True when playback has moved past the original source into autoplay/radio tracks.
     pub fn in_radio(&self) -> bool {
         matches!((self.index, self.radio_start), (Some(i), Some(rs)) if i >= rs)
@@ -427,6 +440,24 @@ mod tests {
         // A start past the end plays the last song.
         assert!(q.replace(vec![track("x"), track("y")], 9, None));
         assert_eq!(q.current().unwrap().id, "y");
+    }
+
+    #[test]
+    fn songs_made_with_ai_leave_only_what_was_picked() {
+        let song = |id: &str| Track { id: id.into(), title: id.into(), artists: Vec::new(), album: None, duration: None, thumbs: Vec::new(), track_nr: None, plays: None, music_video: false };
+        let ids = |q: &Queue| q.tracks.iter().map(|t| t.id.clone()).collect::<String>();
+        let ai: Vec<String> = ["a", "b", "d", "e"].map(String::from).into();
+        let mut q = Queue::new(Repeat::Off);
+        q.adopt(["a", "b"].map(song).into(), 0);
+        // Someone's own songs stay, whatever they are.
+        assert_eq!(q.drop_picked(&ai, false), 0);
+        q.add_radio("a", ["c", "d", "e"].map(song).into());
+        q.pinned.insert("e".into());
+        assert_eq!(q.drop_picked(&ai, false), 1);
+        assert_eq!(ids(&q), "abce");
+        // A station's are all picked, but the one playing plays on.
+        assert_eq!(q.drop_picked(&ai, true), 1);
+        assert_eq!((ids(&q).as_str(), q.index), ("ace", Some(0)));
     }
 
     #[test]

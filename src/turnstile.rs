@@ -79,11 +79,15 @@ fn run(profile_dir: PathBuf) -> anyhow::Result<String> {
         .with_title("Verifying lyrics access")
         .with_inner_size(tao::dpi::LogicalSize::new(360.0, 120.0))
         .with_visible(false)
+        .with_focused(false)
         .build(&event_loop)?;
 
     let proxy = event_loop.create_proxy();
     let mut context = WebContext::new(Some(profile_dir));
     let webview = crate::proxy::webview(WebViewBuilder::new_with_web_context(&mut context), false)
+        // Unasked, a new web view takes the keyboard, even in a hidden window: out of a game,
+        // say.
+        .with_focused(false)
         .with_initialization_script(BRIDGE)
         .with_ipc_handler(move |req| {
             let _ = proxy.send_event(req.body().clone());

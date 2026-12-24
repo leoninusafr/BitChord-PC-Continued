@@ -608,16 +608,12 @@ impl Client {
                 return Err(e);
             }
         };
-        let resp: Value = self
-            .http
-            .post(format!("{API}verify-turnstile"))
-            .json(&serde_json::json!({ "token": turnstile }))
-            .timeout(Duration::from_secs(15))
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
+        let exchange = async {
+            let resp = self.http.post(format!("{API}verify-turnstile")).json(&serde_json::json!({ "token": turnstile })).timeout(Duration::from_secs(15)).send().await?;
+            resp.error_for_status()?.json::<Value>().await
+        };
+        // Not the whole challenge again with every song, when this keeps failing.
+        let resp = exchange.await.inspect_err(|_| *self.challenge_failed.lock().unwrap() = Some(std::time::Instant::now()))?;
         let jwt = resp["jwt"].as_str().ok_or_else(|| anyhow::anyhow!("no JWT in response"))?.to_owned();
         let _ = std::fs::write(&self.jwt_file, &jwt);
         log::info!("lyrics: new access token ({}h)", jwt_seconds_left(&jwt) / 3600);

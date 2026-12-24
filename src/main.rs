@@ -189,7 +189,9 @@ fn main() -> eframe::Result {
                 // eframe sets only the small icon; the taskbar button wants the big one.
                 appicon::set_window_icon(appicon::get(appicon::load(backend.data_dir())));
             }
-            let media = media::Media::new(hwnd(cc), media_tx, wake);
+            // Test runs keep out of the system's media controls: programs that show the song
+            // playing would pop up over a game for them.
+            let media = if background { None } else { media::Media::new(hwnd(cc), media_tx, wake) };
 
             // Which GL driver this is, for reports of drawing problems (Windows on ARM runs
             // GL through Mesa's D3D12 layer).

@@ -414,6 +414,16 @@ impl App {
                 }
             }
             Resp::Station { ask, tracks } => self.station_in(ask, tracks),
+            Resp::MadeWithAi(ids) => {
+                let gone = self.queue.drop_picked(&ids, self.active_station.is_some());
+                if gone > 0 {
+                    log::info!("anti-ai: {gone} songs left the queue, {} still in it", self.queue.tracks.len());
+                    if !self.buffering {
+                        self.prefetch_next();
+                    }
+                    self.top_up();
+                }
+            }
             Resp::StationSearch { query, tracks } => {
                 if let Some(s) = &mut self.station_search {
                     s.answered(query, tracks);

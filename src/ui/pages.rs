@@ -3306,7 +3306,7 @@ fn settings_transitions(app: &mut App, ui: &mut Ui) {
 fn settings_blocking(app: &mut App, ui: &mut Ui) {
     section_label(ui, "Blocking", None);
     settings_card(ui, |ui| {
-        setting_row(ui, "AI Blocker", Some("Block AI-generated covers, Suno/Udio slop, and known AI bands from search & autoplay (via community blocklist)."), |ui| {
+        setting_row(ui, "AI Blocker", Some("Hides known AI artists and AI covers. Stations and autoplay also skip songs YouTube labels as made with AI."), |ui| {
             if toggle(ui, &mut app.anti_ai_filter, "AI Blocker").changed() {
                 app.backend.set_anti_ai(app.anti_ai_filter);
             }
