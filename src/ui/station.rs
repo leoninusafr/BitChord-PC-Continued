@@ -393,7 +393,10 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
     // Once there it stays, whatever song comes next.
     let here = here || on_air && ctx.data(|d| d.get_temp::<bool>(air_id.with("here"))).unwrap_or(false);
     ctx.data_mut(|d| d.insert_temp(air_id.with("here"), here));
-    let air = theme::ease_in_out(theme::anim(&ctx, air_id, if here { 1.0 } else { 0.0 }, 0.75));
+    // The first cover comes down onto the record (or lifts off it again), and once it lies
+    // there the rest follows.
+    let land = theme::anim(&ctx, air_id.with("land"), if here { 1.0 } else { 0.0 }, 1.45);
+    let air = theme::ease_in_out(theme::anim(&ctx, air_id, if here && land > 0.75 { 1.0 } else { 0.0 }, 0.75));
 
     // The buttons under it stay in view on a small window too.
     let room = ui.clip_rect().height() - app.bar_height() - 52.0 - 104.0 - 170.0;
@@ -401,6 +404,7 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, 2.0 * r + 116.0 + 46.0 * air), Sense::hover());
     let lane = Lane { center: pos2(rect.center().x, rect.top() + 28.0 + r), r, half_w: width / 2.0 };
     let c = lane.center;
+    app.record_at = c;
 
     // Motion runs up and down with the music, like a platter.
     // At rest while the window is in the background: a game has better use for the time.
@@ -413,8 +417,11 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
     }
     let p = ui.painter().clone();
     // The songs on the lane: the queue once the station plays, else what it played last time.
-    // While Automix brings the next one in, the one still heard stays in the middle.
-    let (queue, place): (&[Track], usize) = if on_air { (&app.queue.tracks, app.shown_index().unwrap_or(0)) } else { (&s.seeds[..1], 0) };
+    // While Automix brings the next one in, that turns into the one in the middle, and the
+    // others move up as far as the mix has got.
+    let shown = if on_air { app.shown_index().unwrap_or(0) } else { 0 };
+    let mix = app.mix_progress().filter(|_| on_air && app.queue.index.is_some_and(|i| i > 0 && i < app.queue.tracks.len()));
+    let (queue, place): (&[Track], usize) = if on_air { (&app.queue.tracks, if mix.is_some() { app.queue.index.unwrap_or(1) - 1 } else { shown }) } else { (&s.seeds[..1], 0) };
     let mut songs: Vec<Track> = s.history.iter().filter(|h| !queue[..=app.queue.index.filter(|_| on_air).unwrap_or(place).min(queue.len() - 1)].iter().any(|q| q.id == h.id)).take(9).cloned().collect();
     songs.reverse();
     // Where the queue starts among them.
@@ -427,11 +434,27 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
     if on_air && let Some(t) = &label {
         ctx.data_mut(|d| d.insert_temp(label_id, t.clone()));
     }
-    // Rolls to the next place when the song changes; a longer way cuts.
-    let key = id.with(("roll", on_air));
-    let slid = theme::anim(&ctx, key, place as f32, 0.9);
-    let off = if (slid - place as f32).abs() <= 1.01 { place as f32 - slid } else { 0.0 };
-    let off = off.signum() * smooth(0.0, 1.0, off.abs());
+    // Rolls to the next place when the song changes, from wherever a mix had got to; a
+    // longer way cuts.
+    let now = ctx.input(|i| i.time);
+    let roll_id = id.with(("roll", on_air));
+    let (goal, mixed) = (place as f32, mix.map(|x| smooth(0.0, 1.0, x)));
+    let (mut from, mut to, mut since): (f32, f32, f64) = ctx.data(|d| d.get_temp(roll_id)).unwrap_or((goal, goal, now));
+    let mut slid = from + (to - from) * smooth(0.0, 1.0, ((now - since) as f32) / (0.9 * theme::SPEED));
+    if let Some(e) = mixed {
+        slid = goal + e;
+        (from, to, since) = (slid, slid, now);
+    } else if to != goal {
+        if (slid - goal).abs() > 1.01 {
+            slid = goal;
+        }
+        (from, to, since) = (slid, goal, now);
+    }
+    if slid != goal {
+        ctx.request_repaint();
+    }
+    ctx.data_mut(|d| d.insert_temp(roll_id, (from, to, since)));
+    let off = goal - slid;
 
     // How far each song has turned. It keeps that as it rolls away, rather than spinning back.
     type Spins = std::collections::HashMap<String, f32>;
@@ -440,13 +463,20 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
     if let Some(t) = &label {
         *spins.entry(t.id.clone()).or_default() += step * 0.3;
     }
+    // Out of sight under the other, the next one turns to where that is.
+    if mixed.is_some_and(|e| e > 0.8)
+        && let Some((old, new)) = label.as_ref().zip(songs.get(at + 1))
+    {
+        let turned = spins.get(&old.id).copied().unwrap_or_default();
+        spins.insert(new.id.clone(), turned);
+    }
     if spins.len() > 40 {
         spins.retain(|k, _| songs.iter().skip(at.saturating_sub(4)).take(8).any(|t| t.id == *k));
     }
     ctx.data_mut(|d| d.insert_temp(spins_id, spins.clone()));
 
     let hub_r = r;
-    let print = 1.0 - smooth(0.6, 1.0, air);
+    let print = 1.0 - smooth(0.55, 0.75, land);
     shadow(&p, c, r, print);
     // The label turns from the press of play on, before there is a song to show.
     let print_turn = if loading || on_air { ctx.data(|d| d.get_temp::<f32>(id.with("print-turn"))).unwrap_or(0.0) + step * 0.3 } else { 0.0 };
@@ -461,10 +491,14 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
         // Those beside it float on a slow wave, barely there, while the music plays.
         let far = (k as f32 + off).abs().min(1.0);
         pos.y += (turn * 0.7 - (k as f32 + off) * 0.9).sin() * 0.012 * r * run * smooth(0.0, 1.0, far);
-        if k == 0 {
-            // It grows out of the station's own label when the station starts.
-            radius *= 0.8 + 0.2 * air;
-            alpha *= smooth(0.0, 0.7, air);
+        if mix.is_some() && (k == 0 || k == 1) {
+            // Under the record, one leaving it and one on its way there.
+            radius = r * 0.46;
+        } else if k == 0 {
+            // From close up, down onto the station's own picture, with a little give.
+            let high = 1.0 - smooth(0.0, 0.82, land);
+            radius *= 1.0 + 1.1 * high * high.sqrt() - 0.015 * (std::f32::consts::PI * smooth(0.72, 1.0, land)).sin();
+            alpha *= smooth(0.0, 0.5, land);
         }
         if alpha < 0.02 {
             continue;
@@ -479,7 +513,7 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
             }
             continue;
         };
-        let near = (1.0 - (k as f32 + off).abs()).clamp(0.0, 1.0);
+        let near = if mix.is_some() { 0.0 } else { (1.0 - (k as f32 + off).abs()).clamp(0.0, 1.0) };
         // Those waiting come in as the station starts.
         if k > 0 {
             alpha *= air;
@@ -492,7 +526,7 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
         // Over the hard edge of the picture.
         let rim = if theme::light() { egui::Stroke::new(2.5, theme::bg()) } else { egui::Stroke::new(1.5, Color32::from_black_alpha((120.0 * alpha) as u8)) };
         p.circle_stroke(pos, radius, rim);
-        if k == 0 {
+        if k == 0 || k == 1 && mix.is_some() {
             continue;
         }
         let resp = named(ui.interact(Rect::from_center_size(pos, Vec2::splat(radius * 1.8)), id.with(("place", k)), Sense::click()), &t.title)
@@ -506,8 +540,8 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
         if resp.clicked() {
             app.actions.push(if on_air && i as usize >= first { Action::QueueJump(i as usize - first) } else { Action::Play(vec![t.clone()], 0) });
         }
-        if k == 1 && width > 640.0 {
-            let a = alpha * (1.0 - off.abs() * 2.0).clamp(0.0, 1.0);
+        if k > 0 && far_from_next(k as f32 + off) < 0.5 && width > 640.0 {
+            let a = alpha * (1.0 - far_from_next(k as f32 + off) * 2.0);
             let w = radius * 2.0 + 44.0;
             let y = level + radius + 16.0;
             p.text(pos2(pos.x, y), Align2::CENTER_TOP, "Up next", theme::regular(12.0), theme::with_alpha(theme::text_dim(), a));
@@ -515,6 +549,16 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
             let g = widgets::galley(ui, &t.title, theme::semibold(13.0), color, w);
             p.galley(pos2(pos.x - g.size().x / 2.0, y + 16.0), g, color);
         }
+    }
+
+    if let Some((x, e)) = mix.zip(mixed)
+        && let Some((old, new)) = songs.get(at).zip(songs.get(at + 1))
+    {
+        shadow(&p, c, r, 1.0);
+        let angle = spins.get(&old.id).copied().unwrap_or_default();
+        let secs = app.mix_from.as_ref().map_or(9.0, |h| h.mix).min(12.0);
+        widgets::paint_morph(ui, c, r, &old.thumbs, &new.thumbs, 544, angle, e, x * secs, app.station_bg);
+        p.circle_stroke(c, r, if theme::light() { egui::Stroke::new(2.5, theme::bg()) } else { egui::Stroke::new(1.5, Color32::from_black_alpha(120)) });
     }
 
     // The label plays and pauses.
@@ -539,12 +583,11 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
     // Under it: what this is, and the two ways to steer. New words rise into place.
     let y = c.y + r + 26.0;
     let text_w = (width - 40.0).min(520.0);
-    let cur = songs.get(at).filter(|_| on_air).cloned();
+    let cur = songs.get(first + shown).filter(|_| on_air).cloned();
     let (title, by) = match &cur {
         Some(t) => (t.title.clone(), t.artist_line()),
         None => ((if loading { "Picking songs…" } else { "Press play and see where it goes" }).to_owned(), "It picks new songs as it plays, for as long as you listen.".to_owned()),
     };
-    let now = ctx.input(|i| i.time);
     let said_id = id.with("said");
     let since = match ctx.data(|d| d.get_temp::<(String, f64)>(said_id)) {
         Some((t, at)) if t == title => at,
@@ -580,8 +623,8 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
         } else {
             if widgets::pill_min_w(ui, "Not for me", None, false, BUTTON_W).on_hover_text("Skip it and never play it here again").clicked() {
                 app.actions.push(Action::StationBlock(s.id.clone(), cur.id.clone()));
-                if at + 1 < songs.len() {
-                    app.actions.push(Action::QueueJump(place + 1));
+                if first + shown + 1 < songs.len() {
+                    app.actions.push(Action::QueueJump(shown + 1));
                 }
             }
             if widgets::pill_min_w(ui, "More like this", None, true, BUTTON_W).on_hover_text("Let this song shape what comes next").clicked() {
@@ -592,7 +635,12 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
     (c, hub_r)
 }
 
-/// A station's colour, as a label is printed: one flat, quiet ink.
+/// How far a place is from that of the next song.
+fn far_from_next(k: f32) -> f32 {
+    (k - 1.0).abs()
+}
+
+/// A station's colour, for as long as its picture isn't painted yet.
 fn paper(s: &Station) -> Color32 {
     const PAPER: [[u8; 3]; crate::radio::COLORS as usize] = [
         [196, 88, 62],
@@ -608,12 +656,6 @@ fn paper(s: &Station) -> Color32 {
     ];
     let [r, g, b] = PAPER[s.colors.unwrap_or_default() as usize % PAPER.len()];
     Color32::from_rgb(r, g, b)
-}
-
-/// What reads on that paper.
-fn ink(paper: Color32) -> Color32 {
-    let luma = 0.299 * paper.r() as f32 + 0.587 * paper.g() as f32 + 0.114 * paper.b() as f32;
-    if luma > 128.0 { Color32::from_rgb(28, 24, 22) } else { Color32::from_rgb(246, 240, 228) }
 }
 
 /// Rings of `n` points round `c`, joined up; `at(ring, share of the way round)` gives each
@@ -636,11 +678,12 @@ fn rings(c: Pos2, n: u32, count: u32, angle: f32, at: impl Fn(u32, f32) -> (f32,
     egui::Shape::mesh(mesh)
 }
 
-/// A station's own picture: a disc in its colour, rather than one song's cover.
+/// A station's own picture, small (see `crate::sleeve`).
 pub(super) fn emblem(ui: &Ui, c: Pos2, r: f32, s: &Station) {
-    let paper = paper(s);
-    ui.painter().circle_filled(c, r, paper);
-    ui.painter().circle_filled(c, r * 0.36, theme::with_alpha(ink(paper), 0.9));
+    let id = egui::Id::unique(("station-emblem", &s.id));
+    if !widgets::paint_station_art(ui, id, c, r, &s.picture(), crate::sleeve::small(None), 0.0, Color32::WHITE) {
+        ui.painter().circle_filled(c, r, paper(s));
+    }
 }
 
 /// A soft shadow, as from a lamp above.
@@ -654,33 +697,39 @@ fn shadow(p: &egui::Painter, c: Pos2, r: f32, alpha: f32) {
     }));
 }
 
-/// The station's label, printed with its name and who it sounds like.
+/// The station's picture on the record.
 fn label_print(ui: &Ui, c: Pos2, r: f32, s: &Station, alpha: f32, angle: f32) {
     if alpha <= 0.0 {
         return;
     }
-    let p = ui.painter();
-    let paper = paper(s);
-    let ink = ink(paper);
-    p.circle_filled(c, r, theme::with_alpha(paper, alpha));
-    let print = |text: &str, y: f32, w: f32, font: egui::FontId, a: f32| {
-        let color = theme::with_alpha(ink, a * alpha);
-        let g = widgets::galley(ui, text, font, color, w * r);
-        let from = egui::emath::Rot2::from_angle(angle) * (vec2(0.0, y * r) - g.size() / 2.0);
-        p.add(egui::epaint::TextShape::new(c + from, g, color).with_angle(angle));
-    };
-    print(&s.name, -0.54, 1.45, theme::bold((r * 0.15).max(10.0)), 1.0);
-    let by = s.seeds.last().map(|t| t.artist_line()).unwrap_or_default();
-    print(&by, 0.5, 1.45, theme::semibold((r * 0.095).max(9.0)), 0.8);
-    if s.seeds.len() > 1 {
-        print(&format!("and {} more", s.seeds.len() - 1), 0.64, 1.2, theme::regular((r * 0.085).max(8.5)), 0.65);
-    }
+    let id = egui::Id::unique(("station-print", &s.id));
+    ui.painter().circle_filled(c, r, theme::with_alpha(paper(s), alpha));
+    widgets::paint_station_art(ui, id, c, r, &s.picture(), crate::sleeve::whole(), angle, Color32::WHITE.gamma_multiply(alpha));
 }
 
 fn menu(app: &mut App, ui: &mut Ui, s: &Station) {
     if widgets::menu_action_pencil(ui, "Rename") {
         app.station_rename = Some((s.id.clone(), s.name.clone()));
         app.actions.push(Action::Go(Page::Radio(s.id.clone())));
+    }
+    // How its picture is made. Picking the one it has goes back to what suits its songs.
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
+    let gap = row.width() / crate::sleeve::Style::ALL.len() as f32;
+    for (i, style) in crate::sleeve::Style::ALL.into_iter().enumerate() {
+        let at = pos2(row.left() + gap * (i as f32 + 0.5), row.center().y);
+        let on = s.look == Some(style);
+        let id = egui::Id::unique(("station-look", &s.id, i));
+        let resp = named(ui.interact(Rect::from_center_size(at, Vec2::splat(38.0)), id, Sense::click()), style.name())
+            .on_hover_text(if on { format!("{}. Click for the one that suits its songs.", style.name()) } else { style.name().to_owned() })
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let h = theme::anim_bool(ui.ctx(), id.with("h"), resp.hovered() || on, 0.12);
+        ui.painter().circle_filled(at, 16.0 + 3.0 * h, if on { theme::text() } else { theme::glass(0.2) });
+        if !widgets::paint_station_art(ui, id, at, 16.0, &s.picture(), crate::sleeve::small(Some(style)), 0.0, Color32::WHITE) {
+            ui.painter().circle_filled(at, 16.0, paper(s));
+        }
+        if resp.clicked() {
+            app.actions.push(Action::StationLook(s.id.clone(), (!on).then_some(style)));
+        }
     }
     if widgets::menu_action(ui, Some(icon::TRASH_2), "Delete station") {
         app.actions.push(Action::DeleteStation(s.id.clone()));
@@ -909,10 +958,6 @@ pub(super) fn sidebar(app: &mut App, ui: &mut Ui, t: f32, a: f32) {
             }
             let art = Rect::from_center_size(pos2(cx, rect.center().y), Vec2::splat(32.0));
             emblem(ui, art.center(), 16.0, s);
-            if active {
-                // Room for the bars.
-                ui.painter().circle_filled(art.center(), 7.0, paper(s));
-            }
             let play = named(ui.interact(art, resp.id.with("play"), Sense::click()), "Play station").on_hover_cursor(egui::CursorIcon::PointingHand);
             let over = h * (1.0 - t);
             let shade = if active { 0.45 } else { 0.45 * over };

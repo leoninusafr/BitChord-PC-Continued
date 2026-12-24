@@ -6,12 +6,16 @@
 
 use egui::Color32;
 
+use crate::sleeve::Lab;
+
 pub const SIZE: u32 = 64;
 
 #[derive(Clone)]
 pub struct Art {
     /// SIZE×SIZE RGBA, already tinted and blurred.
     pub rgba: Vec<u8>,
+    /// The same, blurred less: for backgrounds that stir it themselves (see `crate::water`).
+    pub fine: Vec<u8>,
     /// Most vivid colour, lifted for use on dark backgrounds (progress bar, highlights).
     pub accent: Color32,
 }
@@ -34,11 +38,14 @@ pub fn process(bytes: &[u8]) -> anyhow::Result<Art> {
         }
     }
     // Three box-blur passes approximate a wide Gaussian (Kawarp runs 8 Kawase passes).
-    for _ in 0..3 {
-        px = box_blur(&px, SIZE as usize, 6);
-    }
-    let rgba = px.iter().flat_map(|p| [p[0] as u8, p[1] as u8, p[2] as u8, 255]).collect();
-    Ok(Art { rgba, accent })
+    let blurred = |r: usize| {
+        let mut px = px.clone();
+        for _ in 0..3 {
+            px = box_blur(&px, SIZE as usize, r);
+        }
+        px.iter().flat_map(|p| [p[0] as u8, p[1] as u8, p[2] as u8, 255]).collect()
+    };
+    Ok(Art { rgba: blurred(6), fine: blurred(2), accent })
 }
 
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -80,15 +87,17 @@ fn palette(img: &image::RgbImage) -> Color32 {
     let mut weight = [0.0f32; BUCKETS];
     let mut sum_rgb = [[0.0f32; 3]; BUCKETS];
     let mut total_chroma = 0.0f32;
-    let mut n = 0.0f32;
+    // Pixels with light in them: on a cover that's mostly black, the rest have no say.
+    let mut lit = 0.0f32;
 
     for p in img.pixels() {
         let r = p[0] as f32 / 255.0;
         let g = p[1] as f32 / 255.0;
         let b = p[2] as f32 / 255.0;
-        n += 1.0;
-
         let max = r.max(g).max(b);
+        if max > 0.18 {
+            lit += 1.0;
+        }
         let min = r.min(g).min(b);
         let delta = max - min;
         let sat = if max > 0.0 { delta / max } else { 0.0 };
@@ -114,7 +123,7 @@ fn palette(img: &image::RgbImage) -> Color32 {
     }
 
     // Less than ~2.5% weighted chromatic presence -> true greyscale / B&W cover.
-    if total_chroma <= (n * 0.025).max(1.0) {
+    if total_chroma <= (lit * 0.025).max(1.0) {
         return Color32::from_rgb(218, 222, 232);
     }
 
@@ -126,7 +135,7 @@ fn palette(img: &image::RgbImage) -> Color32 {
             return share * 0.01;
         }
         let c = sum_rgb[b].map(|v| v / weight[b]);
-        share.sqrt() * (c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2]))
+        share.powf(0.7) * (c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2]))
     };
     let best = (0..BUCKETS).max_by(|&a, &b| score(a).total_cmp(&score(b))).unwrap_or(0);
     let bw = weight[best].max(1e-5);
@@ -158,6 +167,25 @@ mod tests {
     }
 
     #[test]
+    fn colour_on_a_mostly_black_cover_counts() {
+        // Thin green stems on black, as on "October Rust".
+        let c = cover(|x, _| if x % 16 < 2 { [89, 110, 70] } else { [4, 4, 4] });
+        assert!(c.g() > 200 && c.b() < 180, "{c:?}");
+        // Bright but grey, on black.
+        let c = cover(|x, _| if x % 16 < 2 { [180, 178, 176] } else { [0; 3] });
+        assert!(c.r().abs_diff(c.b()) < 20, "{c:?}");
+    }
+
+    #[test]
+    fn dark_colours_dont_turn_neon() {
+        let c = cover(|_, _| [10, 70, 35]);
+        assert!(c.g() > 190 && c.r() > 100 && c.b() > 110, "{c:?}");
+        // These have always been this strong.
+        assert_eq!(lift([156.0, 7.0, 6.0]), Color32::from_rgb(220, 9, 8));
+        assert_eq!(lift([25.0, 50.0, 82.0]), Color32::from_rgb(67, 134, 220));
+    }
+
+    #[test]
     fn grey_covers_stay_grey() {
         let c = cover(|x, _| [x as u8 * 3; 3]);
         assert!(c.r().abs_diff(c.b()) < 20, "{c:?}");
@@ -168,7 +196,18 @@ mod tests {
 fn lift(c: [f32; 3]) -> Color32 {
     let max = c[0].max(c[1]).max(c[2]).max(1.0);
     let k = (220.0 / max).max(1.0);
-    Color32::from_rgb((c[0] * k).min(255.0) as u8, (c[1] * k).min(255.0) as u8, (c[2] * k).min(255.0) as u8)
+    let lifted = c.map(|v| (v * k).min(255.0) as u8);
+    let (raw, bright) = (Lab::of(&image::Rgb(c.map(|v| v as u8))), Lab::of(&image::Rgb(lifted)));
+    // A dark colour can turn neon on the way up, which its cover never was: then it keeps
+    // about the strength it has there.
+    let gain = bright.chroma() - raw.chroma();
+    let calm = ((gain - 0.09) / 0.02).clamp(0.0, 1.0);
+    if calm <= 0.0 {
+        return Color32::from_rgb(lifted[0], lifted[1], lifted[2]);
+    }
+    let want = bright.chroma() + (bright.chroma().min(raw.chroma() * 1.3) - bright.chroma()) * calm;
+    let [r, g, b] = bright.tinted(want / bright.chroma()).srgb();
+    Color32::from_rgb(r, g, b)
 }
 
 /// A neutral backdrop for when nothing is playing.
@@ -184,5 +223,5 @@ pub fn idle() -> Art {
             rgba.extend_from_slice(&[r as u8, g as u8, b as u8, 255]);
         }
     }
-    Art { rgba, accent: Color32::from_rgb(0xff, 0x4e, 0x6a) }
+    Art { fine: rgba.clone(), rgba, accent: Color32::from_rgb(0xff, 0x4e, 0x6a) }
 }

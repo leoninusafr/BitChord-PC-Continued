@@ -32,6 +32,9 @@ pub struct Station {
     /// Which colours its picture has (see `pick_colors`).
     #[serde(default)]
     pub colors: Option<u8>,
+    /// How its picture is made; without one, its songs' covers decide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<crate::sleeve::Style>,
 }
 
 /// How many sets of colours there are for stations' pictures.
@@ -68,11 +71,18 @@ impl Station {
             blocked_ids: HashSet::new(),
             updated_at: now.as_secs(),
             colors: None,
+            look: None,
         }
     }
 
     pub fn is_seed(&self, track_id: &str) -> bool {
         self.seeds.iter().any(|t| t.id == track_id)
+    }
+
+    /// Its picture, made from the covers of the songs that shape it.
+    pub fn picture(&self) -> String {
+        let covers: Vec<String> = self.seeds.iter().filter_map(|t| crate::model::pick(&t.thumbs, 120)).map(|u| crate::model::sized(u, 226)).collect();
+        crate::sleeve::uri(&self.id, self.look, &covers.iter().map(String::as_str).collect::<Vec<_>>())
     }
 
     /// "The Weeknd, M83 and Kavinsky": who the songs it's based on are by.

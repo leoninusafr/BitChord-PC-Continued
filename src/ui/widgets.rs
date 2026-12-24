@@ -597,6 +597,100 @@ pub fn paint_disc(ui: &Ui, site: egui::Id, center: Pos2, r: f32, thumbs: &[Thumb
     });
 }
 
+/// Part of a station's picture as a disc (see `crate::sleeve`). A new one is painted in the
+/// background, and dissolves in over the last when it's there. False while there is none.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_station_art(ui: &Ui, site: egui::Id, center: Pos2, r: f32, url: &str, uv: Rect, angle: f32, tint: Color32) -> bool {
+    let ctx = ui.ctx();
+    let ready = matches!(egui::Image::new(url).load_for_size(ctx, Vec2::splat(r * 2.0)), Ok(egui::load::TexturePoll::Ready { .. }));
+    let last = site.with("art-last");
+    let url = if ready {
+        ctx.data_mut(|d| d.insert_temp(last, url.to_owned()));
+        url.to_owned()
+    } else {
+        match ctx.data(|d| d.get_temp::<String>(last)) {
+            Some(old) => old,
+            None => return false,
+        }
+    };
+    let come = theme::anim(ctx, site.with("art-in"), 1.0, 0.35);
+    dissolve(ui, site, &url, uv, true, &mut |u, uv, a| {
+        disc_at(ui, center, r, u, uv, angle, tint.gamma_multiply(a * come));
+    });
+    true
+}
+
+/// One cover turning into another as a disc, `k` (0 to 1) of the way and `t` seconds in:
+/// both are stirred, and the new one comes through from the middle, or in streaks for ink.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_morph(ui: &Ui, center: Pos2, r: f32, from: &[Thumb], to: &[Thumb], px: u32, angle: f32, k: f32, t: f32, style: crate::water::Style) {
+    use crate::sleeve::noise1;
+    use crate::water::Style;
+    const RINGS: u32 = 30;
+    const SPOKES: u32 = 90;
+    ui.painter().circle_filled(center, r, theme::glass(0.07));
+    let texture = |thumbs: &[Thumb]| {
+        let (url, uv, _) = disc_url(ui, thumbs, px).filter(|d| d.2)?;
+        match egui::Image::new(url).load_for_size(ui.ctx(), Vec2::splat(r * 2.0)) {
+            Ok(egui::load::TexturePoll::Ready { texture }) => Some((texture.id, uv)),
+            _ => None,
+        }
+    };
+    let (old, new) = (texture(from), texture(to));
+    // Without the new one, the old stays as it is.
+    let k = if new.is_some() { k.clamp(0.0, 1.0) } else { 0.0 };
+    let ink = style == Style::Ink;
+    let stir = (k * std::f32::consts::PI).sin();
+    let at = |x: f32, y: f32, seed| noise1(x, y, seed) - 0.5;
+    let mut mesh = [old, new].map(|t| egui::Mesh::with_texture(t.map_or_else(Default::default, |t| t.0)));
+    for i in 0..=RINGS {
+        for j in 0..=SPOKES {
+            let turn = j as f32 / SPOKES as f32 * std::f32::consts::TAU;
+            let p = Vec2::angled(turn) * 0.5 * (i as f32 / RINGS as f32);
+            let d = p.length();
+            let (mut w, mut come) = (Vec2::ZERO, k);
+            if k > 0.0 && k < 1.0 {
+                let f = if ink { 3.4 } else { 2.2 };
+                // The seam between the last spoke and the first closes, as these go by place.
+                let a = vec2(at(p.x * f + t * 0.5 + 40.0, p.y * f + 44.0, 1), at(p.x * f + 49.0, p.y * f + t * 0.4 + 40.0, 2));
+                let q = p * f * 1.7 + a * 2.0;
+                let b = vec2(at(q.x + 57.0 - t * 0.3, q.y + 57.0, 3), at(q.x + 81.0, q.y + 81.0 + t * 0.35, 4));
+                w = (a * 0.75 + b * if ink { 0.6 } else { 0.3 }) * stir;
+                if style == Style::Waves && d > 0.0 {
+                    w += p / d * (d * 26.0 - t * 4.0).sin() * 0.035 * stir * (d * 8.0).min(1.0);
+                }
+                let when = if ink {
+                    noise1(p.x * 3.0 + b.x * 1.6 + 45.0, p.y * 3.0 + b.y * 1.6 + 45.0, 5) * 0.75 + d * 0.35
+                } else {
+                    d * 1.05 + at(p.x * 2.6 + a.x * 1.5 + 45.0, p.y * 2.6 + a.y * 1.5 + 45.0, 5) * 0.55
+                };
+                let x = ((k * 1.5 - 0.25 - when + 0.16) / 0.32).clamp(0.0, 1.0);
+                come = x * x * (3.0 - 2.0 * x);
+            }
+            let pos = center + Vec2::angled(turn + angle) * (d * 2.0 * r);
+            let moves = [w * 0.62 * (0.35 + 0.65 * come), w * -0.62 * (1.0 - 0.65 * come)];
+            for (n, (mesh, tex)) in mesh.iter_mut().zip([old, new]).enumerate() {
+                let Some((_, uv)) = tex else { continue };
+                let q = (vec2(0.5, 0.5) + p + moves[n]).clamp(Vec2::ZERO, Vec2::splat(1.0));
+                let color = if n == 0 { Color32::WHITE } else { Color32::WHITE.gamma_multiply(come) };
+                mesh.vertices.push(egui::epaint::Vertex { pos, uv: uv.min + q * uv.size(), color });
+                if i > 0 && j > 0 {
+                    let v = i * (SPOKES + 1) + j;
+                    mesh.add_triangle(v, v - 1, v - SPOKES - 1);
+                    mesh.add_triangle(v - 1, v - SPOKES - 1, v - SPOKES - 2);
+                }
+            }
+        }
+    }
+    let [under, over] = mesh;
+    if old.is_some() {
+        ui.painter().add(egui::Shape::mesh(under));
+    }
+    if new.is_some() && k > 0.0 {
+        ui.painter().add(egui::Shape::mesh(over));
+    }
+}
+
 /// Whether [`paint_disc`] has this cover, in any size.
 pub fn disc_ready(ui: &Ui, thumbs: &[Thumb], px: u32) -> bool {
     disc_url(ui, thumbs, px).is_none_or(|(_, _, ready)| ready)

@@ -135,6 +135,12 @@ impl App {
         self.mix_from.as_ref().is_some_and(|h| h.started && !self.audio.status.mixing())
     }
 
+    /// How far the blend into the next song is, 0 to 1.
+    pub(super) fn mix_progress(&self) -> Option<f32> {
+        let h = self.mix_from.as_ref().filter(|h| h.started)?;
+        Some(((self.audio.status.position_smooth().as_secs_f32() - self.audio.status.mix_entry()) / h.mix.max(0.1)).clamp(0.0, 1.0))
+    }
+
     /// The song the player shows: a handoff's outgoing one while it's still the louder,
     /// then whatever actually plays.
     pub(super) fn shown(&self) -> Option<&Track> {
@@ -145,7 +151,10 @@ impl App {
     pub(super) fn release_mix(&mut self) {
         if let Some(track) = self.playing_track().cloned() {
             self.show_in_media(&track);
-            self.request_art();
+            match self.next_art.take() {
+                Some((key, art)) if self.current_id() == Some(key.as_str()) => self.show_art(key, art),
+                _ => self.request_art(),
+            }
             self.refresh_lyrics(track);
         }
     }
@@ -173,6 +182,18 @@ impl App {
 
     pub(super) fn playing(&self) -> bool {
         self.audio.status.playing.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn show_art(&mut self, key: String, art: crate::art::Art) {
+        self.accent = art.accent;
+        if let Some(water) = &mut self.water {
+            water.pour(&key, art.clone());
+        }
+        if let Some(bg) = &self.bg {
+            bg.set_art(art);
+        }
+        self.art_key = Some(key);
+        self.art_changed = self.last_frame;
     }
 
     /// Fetch the current song's art for the background and accent.
@@ -361,7 +382,9 @@ impl App {
         self.playing_as = carried.clone().map(|song| PlayingAs { generation: self.generation, listed: track.id.clone(), song });
         self.backend.request(Req::Play { video_id: track.id.clone(), generation: self.generation, at, report, song_of, song: carried, track: Some(track.clone()) });
         if mixing {
-            // The outgoing song keeps the art, lyrics and media info it still deserves.
+            // The outgoing song keeps the art, lyrics and media info it still deserves. The
+            // next one's art comes now, for a station's page to blend into.
+            self.request_art();
         } else {
             self.show_in_media(&shown);
             // Background art follows the track; lyrics and segments, what plays.

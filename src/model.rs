@@ -74,6 +74,7 @@ pub fn pick(thumbs: &[Thumb], min_px: u32) -> Option<&str> {
 /// thumbnails are sharp at the size drawn without downloading huge originals.
 pub fn sized(url: &str, px: u32) -> String {
     if (url.contains("googleusercontent.com") || url.contains("ggpht.com"))
+        && !crate::sleeve::is_uri(url)
         && let Some(i) = url.rfind('=')
     {
         // A square one that asked to be cropped to fill (`-p`, `-c`; artist photos are

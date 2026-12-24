@@ -53,6 +53,33 @@ fn disk_path(dir: &std::path::Path, uri: &str) -> std::path::PathBuf {
     dir.join(format!("{:016x}", h.finish()))
 }
 
+/// Paint a station's picture from its songs' covers (see `crate::sleeve`). False when some
+/// were missing: good enough for now, but not to keep.
+async fn station_art(http: &reqwest::Client, uri: &str) -> anyhow::Result<(Vec<u8>, bool)> {
+    let (style, seed, urls) = crate::sleeve::parse(uri).ok_or_else(|| anyhow::anyhow!("not a picture's address"))?;
+    let gets = urls.iter().map(|url| async move {
+        let mut got = None;
+        for _ in 0..2 {
+            let one = async { http.get(*url).send().await?.error_for_status()?.bytes().await };
+            got = one.await.ok();
+            if got.is_some() {
+                break;
+            }
+        }
+        got
+    });
+    let covers = futures_util::future::join_all(gets).await;
+    let wanted = covers.len();
+    tokio::task::spawn_blocking(move || {
+        let at = Instant::now();
+        let covers: Vec<_> = covers.into_iter().flatten().filter_map(|b| Some(image::load_from_memory(&b).ok()?.to_rgb8())).collect();
+        let jpg = crate::sleeve::make(&covers, style, seed).ok_or_else(|| anyhow::anyhow!("none of its covers loaded"))?;
+        log::debug!("station picture: {} of {wanted} covers, {} ms", covers.len(), at.elapsed().as_millis());
+        Ok((jpg, covers.len() == wanted))
+    })
+    .await?
+}
+
 /// Keep the disk cache under its budget, dropping the least recently used files.
 fn trim(dir: &std::path::Path) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
@@ -81,7 +108,7 @@ impl BytesLoader for HttpImages {
     }
 
     fn load(&self, _ctx: &egui::Context, uri: &str) -> BytesLoadResult {
-        if !is_http(uri) {
+        if !is_http(uri) && !crate::sleeve::is_uri(uri) {
             return Err(LoadError::NotSupported);
         }
         let mut cache = self.cache.lock().unwrap();
@@ -109,6 +136,25 @@ impl BytesLoader for HttpImages {
                 let _ = std::fs::File::options().write(true).open(&file).and_then(|f| f.set_modified(std::time::SystemTime::now()));
                 if let Some(slot) = cache.lock().unwrap().get_mut(&uri) {
                     *slot = Entry::Ready(Arc::from(bytes), None);
+                }
+                backend.wake();
+                return;
+            }
+            if crate::sleeve::is_uri(&uri) {
+                let entry = match station_art(&http, &uri).await {
+                    Ok((bytes, complete)) => {
+                        if complete {
+                            let _ = std::fs::write(&file, &bytes);
+                        }
+                        Entry::Ready(Arc::from(bytes), None)
+                    }
+                    Err(e) => {
+                        log::info!("station picture: {e:#}");
+                        Entry::Failed(e.to_string(), Instant::now())
+                    }
+                };
+                if let Some(slot) = cache.lock().unwrap().get_mut(&uri) {
+                    *slot = entry;
                 }
                 backend.wake();
                 return;
@@ -200,7 +246,7 @@ impl TextureLoader for Textures {
     fn load(&self, ctx: &egui::Context, uri: &str, options: TextureOptions, size_hint: SizeHint) -> TextureLoadResult {
         // Also the bundled theme covers and icon previews: egui's own loader would keep
         // each one decoded, as well as its texture, until the app closes.
-        if !is_http(uri) && !uri.starts_with("bytes://theme-cover/") && !uri.starts_with("bytes://app-icon/") {
+        if !is_http(uri) && !crate::sleeve::is_uri(uri) && !uri.starts_with("bytes://theme-cover/") && !uri.starts_with("bytes://app-icon/") {
             return Err(LoadError::NotSupported);
         }
         {

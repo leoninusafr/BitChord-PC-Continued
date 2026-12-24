@@ -84,6 +84,8 @@ pub struct AudioStatus {
     log_volume: AtomicBool,
     /// Smoothed output loudness 0..1 (f32 bits), for audio-reactive visuals.
     level: AtomicU32,
+    /// Kicks heard so far (upper bits), and how hard the last was (lowest 8), for visuals.
+    kick: AtomicU32,
     /// How far the output device runs behind the position (its buffer), in ms.
     latency_ms: AtomicU32,
     /// Crossfade length in ms; 0 = off.
@@ -194,6 +196,12 @@ impl AudioStatus {
 
     pub fn level(&self) -> f32 {
         f32::from_bits(self.level.load(Ordering::Relaxed))
+    }
+
+    /// How many kicks there have been, and how hard the last one was (0 to 1).
+    pub fn kick(&self) -> (u32, f32) {
+        let k = self.kick.load(Ordering::Relaxed);
+        (k >> 8, (k & 255) as f32 / 255.0)
     }
 
     fn set_position(&self, ms: u64) {
@@ -437,6 +445,7 @@ impl MixFx {
 /// applies crossfade ramps. `fade_out` is set by the audio thread to the fade-out
 /// length in ms (0 = keep playing); a new value restarts it from the current gain.
 struct Meter<S> {
+    kicks: Kicks,
     inner: S,
     status: Arc<AudioStatus>,
     fade_out: Arc<AtomicU32>,
@@ -461,6 +470,44 @@ struct Meter<S> {
     /// Silent until that song has got to that place, to come in right on its beat.
     wait: Option<(Arc<Wire>, f64)>,
     channel: u16,
+}
+
+/// Listens for the kick drum: where the lowest notes suddenly get louder than they've been.
+struct Kicks {
+    k: f32,
+    low: [f32; 2],
+    acc: f32,
+    /// How loud they usually are, and how many readings ago the last kick was.
+    usual: f32,
+    since: u32,
+}
+
+impl Kicks {
+    /// `per_sec`: samples a second, over all channels.
+    fn new(per_sec: f32) -> Self {
+        Self { k: 1.0 - (-std::f32::consts::TAU * 110.0 / per_sec).exp(), low: [0.0; 2], acc: 0.0, usual: 0.0, since: 0 }
+    }
+
+    fn push(&mut self, s: f32) {
+        self.low[0] += self.k * (s - self.low[0]);
+        self.low[1] += self.k * (self.low[0] - self.low[1]);
+        self.acc += self.low[1] * self.low[1];
+    }
+
+    /// Every 2048 samples: how hard a kick there was, if there was one.
+    fn read(&mut self) -> Option<f32> {
+        let e = (self.acc / 2048.0).sqrt();
+        self.acc = 0.0;
+        self.since += 1;
+        let over = e / self.usual.max(0.004);
+        self.usual += (e - self.usual) * 0.05;
+        // A quarter of a second apart at least.
+        if over < 1.45 || e < 0.012 || self.since < 10 {
+            return None;
+        }
+        self.since = 0;
+        Some((0.4 + (over - 1.45) * 0.6).min(1.0))
+    }
 }
 
 /// Rough tempo tracking for Automix's phrase length: the spacing that repeats most in
@@ -545,6 +592,7 @@ impl<S: rodio::Source> Meter<S> {
         let pp_step_down = 1.0 / (per_sec * 0.200);
         let pp_step_up = 1.0 / (per_sec * 0.160);
         let mut m = Self {
+            kicks: Kicks::new(per_sec),
             inner,
             status,
             fade_out,
@@ -659,14 +707,20 @@ impl<S: rodio::Source> Iterator for Meter<S> {
             s *= ease * ease;
         }
         self.acc += s * s;
+        self.kicks.push(s);
         self.n += 1;
         if self.n == 2048 {
             let rms = (self.acc / 2048.0).sqrt();
             // Fast attack, slow release, like a VU meter.
             let k = if rms > self.smooth { 0.6 } else { 0.08 };
             self.smooth += (rms - self.smooth) * k;
+            let kick = self.kicks.read();
             // A song fading out is no longer the one the visuals follow.
             if self.seen_out == 0 {
+                if let Some(hard) = kick {
+                    let count = (self.status.kick.load(Ordering::Relaxed) >> 8).wrapping_add(1);
+                    self.status.kick.store((count << 8) | (hard * 255.0) as u32, Ordering::Relaxed);
+                }
                 self.status.level.store(self.smooth.min(1.0).to_bits(), Ordering::Relaxed);
                 if self.status.automix.load(Ordering::Relaxed) && !self.tempo.done {
                     let bpm = self.tempo.push((self.analysis_acc / 2048.0).sqrt());

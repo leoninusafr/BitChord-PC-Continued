@@ -347,13 +347,15 @@ impl App {
                 }
             }
             Resp::Art { key, art } => {
-                if self.mix_hold().is_none() && self.current_id() == Some(key.as_str()) {
-                    self.accent = art.accent;
-                    if let Some(bg) = &self.bg {
-                        bg.set_art(art);
+                if self.current_id() != Some(key.as_str()) {
+                    // Another song by now.
+                } else if self.mix_hold().is_none() {
+                    self.show_art(key, art);
+                } else {
+                    if let Some(water) = &mut self.water {
+                        water.pour(&key, art.clone());
                     }
-                    self.art_key = Some(key);
-                    self.art_changed = now;
+                    self.next_art = Some((key, art));
                 }
             }
             Resp::AppleArtist { id, info } => {

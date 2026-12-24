@@ -317,49 +317,10 @@ impl Background {
     }
 
     pub fn new(gl: &glow::Context) -> anyhow::Result<Self> {
-        let version = eframe::egui_glow::ShaderVersion::get(gl);
-        let header = format!(
-            "{}\n#define NEW_SHADER_INTERFACE {}\n{}\n",
-            version.version_declaration(),
-            version.is_new_shader_interface() as i32,
-            if version.is_new_shader_interface() {
-                "#define IN in\n#define OUT out"
-            } else {
-                "#define IN varying\n#define OUT varying"
-            }
-        );
         unsafe {
-            let program = gl.create_program().map_err(anyhow::Error::msg)?;
-            let mut shaders = Vec::new();
-            for (kind, src) in [(glow::VERTEX_SHADER, VERTEX), (glow::FRAGMENT_SHADER, FRAGMENT)] {
-                let s = gl.create_shader(kind).map_err(anyhow::Error::msg)?;
-                gl.shader_source(s, &format!("{header}{src}"));
-                gl.compile_shader(s);
-                anyhow::ensure!(gl.get_shader_compile_status(s), "shader: {}", gl.get_shader_info_log(s));
-                gl.attach_shader(program, s);
-                shaders.push(s);
-            }
-            gl.link_program(program);
-            anyhow::ensure!(gl.get_program_link_status(program), "link: {}", gl.get_program_info_log(program));
-            for s in shaders {
-                gl.detach_shader(program, s);
-                gl.delete_shader(s);
-            }
+            let program = program(gl, FRAGMENT)?;
             let vao = gl.create_vertex_array().map_err(anyhow::Error::msg)?;
-            let mk = || -> anyhow::Result<glow::Texture> {
-                let t = gl.create_texture().map_err(anyhow::Error::msg)?;
-                gl.bind_texture(glow::TEXTURE_2D, Some(t));
-                for (p, v) in [
-                    (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
-                    (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
-                    (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
-                    (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
-                ] {
-                    gl.tex_parameter_i32(glow::TEXTURE_2D, p, v as i32);
-                }
-                Ok(t)
-            };
-            let tex = [mk()?, mk()?];
+            let tex = [texture(gl)?, texture(gl)?];
             let loc = UNIFORMS.map(|n| gl.get_uniform_location(program, n));
             let this = Self {
                 gl: Arc::new(Mutex::new(Some(Gl { program, vao, tex, cur: 0, loc }))),
@@ -475,10 +436,72 @@ impl eframe::egui_wgpu::CallbackTrait for WgpuPaint {
     }
 }
 
+/// `fragment` over a full-screen triangle; it gets `v_uv`, 0 to 1 from the top left.
+///
+/// # Safety
+/// `gl` must be current on this thread.
+pub(crate) unsafe fn program(gl: &glow::Context, fragment: &str) -> anyhow::Result<glow::Program> {
+    let version = eframe::egui_glow::ShaderVersion::get(gl);
+    let header = format!(
+        "{}\n#define NEW_SHADER_INTERFACE {}\n{}\n",
+        version.version_declaration(),
+        version.is_new_shader_interface() as i32,
+        if version.is_new_shader_interface() {
+            "#define IN in\n#define OUT out"
+        } else {
+            "#define IN varying\n#define OUT varying"
+        }
+    );
+    unsafe {
+        let program = gl.create_program().map_err(anyhow::Error::msg)?;
+        let mut shaders = Vec::new();
+        for (kind, src) in [(glow::VERTEX_SHADER, VERTEX), (glow::FRAGMENT_SHADER, fragment)] {
+            let s = gl.create_shader(kind).map_err(anyhow::Error::msg)?;
+            gl.shader_source(s, &format!("{header}{src}"));
+            gl.compile_shader(s);
+            anyhow::ensure!(gl.get_shader_compile_status(s), "shader: {}", gl.get_shader_info_log(s));
+            gl.attach_shader(program, s);
+            shaders.push(s);
+        }
+        gl.link_program(program);
+        anyhow::ensure!(gl.get_program_link_status(program), "link: {}", gl.get_program_info_log(program));
+        for s in shaders {
+            gl.detach_shader(program, s);
+            gl.delete_shader(s);
+        }
+        Ok(program)
+    }
+}
+
+/// An empty texture that is smooth between its pixels.
+///
+/// # Safety
+/// `gl` must be current on this thread.
+pub(crate) unsafe fn texture(gl: &glow::Context) -> anyhow::Result<glow::Texture> {
+    unsafe {
+        let t = gl.create_texture().map_err(anyhow::Error::msg)?;
+        gl.bind_texture(glow::TEXTURE_2D, Some(t));
+        for (p, v) in [
+            (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+            (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+            (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+            (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+        ] {
+            gl.tex_parameter_i32(glow::TEXTURE_2D, p, v as i32);
+        }
+        Ok(t)
+    }
+}
+
 fn upload_wgpu(queue: &wgpu::Queue, tex: &wgpu::Texture, art: &Art) {
+    write(queue, tex, &art.rgba);
+}
+
+/// Fill an art-sized texture.
+pub(crate) fn write(queue: &wgpu::Queue, tex: &wgpu::Texture, rgba: &[u8]) {
     queue.write_texture(
         wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-        &art.rgba,
+        rgba,
         wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * SIZE), rows_per_image: Some(SIZE) },
         wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
     );

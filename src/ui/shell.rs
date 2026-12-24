@@ -108,10 +108,34 @@ pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64, only: Opti
     } else {
         vgradient(&painter, screen, theme::with_alpha(app.accent_color(), 0.18 * dim / 0.5), look.solid());
     }
+    if only.is_none() {
+        station_water(app, ui, screen, dt as f32, mode == BgMode::Kawarp);
+    }
     if mode != BgMode::Solid {
         // Keep text readable: darken toward the bottom and under the sidebar.
         vgradient(&painter, screen, theme::shade(0.12), theme::shade(0.55));
     }
+}
+
+/// A station's page has its own background over the others' (see `crate::water`).
+fn station_water(app: &mut App, ui: &Ui, screen: Rect, dt: f32, suits: bool) {
+    let ctx = ui.ctx();
+    let id = egui::Id::unique("station-water");
+    let on = suits && app.anim_bg && !app.mini.busy() && matches!(&app.page, Page::Radio(id) if app.stations.iter().any(|s| s.id == *id));
+    let show = theme::anim_bool(ctx, id, on, 0.5);
+    let unseen = ctx.data_mut(|d| std::mem::replace(d.get_temp_mut_or(id, true), show <= 0.0));
+    if show <= 0.0 {
+        return;
+    }
+    let style = app.station_bg;
+    let status = &app.audio.status;
+    let kick = if app.reactive_bg { status.kick() } else { (0, 0.0) };
+    let music = crate::water::Music { playing: app.playing() && widgets::watched(ctx), bpm: status.bpm(), kick, mix: app.mix_progress().filter(|_| app.water.as_ref().zip(app.current_id()).is_some_and(|(w, id)| w.has(id))) };
+    let Some(water) = &mut app.water else { return };
+    if water.stir(dt, style, &music, unseen) {
+        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+    }
+    water.paint(ui.painter(), screen, app.record_at, style, show);
 }
 
 // ------------------------------------------------------------------ sidebar

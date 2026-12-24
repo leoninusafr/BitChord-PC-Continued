@@ -2703,7 +2703,7 @@ const SETTINGS: &[SettingsPart] = &[
     (SettingsTab::Sound, &["equalizer", "eq", "sound", "bass", "treble", "preset", "band", "hz", "clipping"], settings_equalizer),
     (SettingsTab::Sound, &["hi-res", "hires", "sound", "lossless", "flac", "quality", "addon", "dolby", "atmos"], settings_hires),
     (SettingsTab::Lyrics, &["lyrics", "romanization", "translation", "translate", "offset", "sync", "text size"], settings_lyrics),
-    (SettingsTab::Appearance, &["appearance", "theme", "mode", "light", "dark", "accent", "color", "background", "backdrop", "shader", "blur", "glass", "glow", "font", "hidden playlists", "icon", "gold", "chrome"], settings_appearance),
+    (SettingsTab::Appearance, &["appearance", "theme", "mode", "light", "dark", "accent", "color", "background", "station", "ripples", "water", "ink", "backdrop", "shader", "blur", "glass", "glow", "font", "hidden playlists", "icon", "gold", "chrome"], settings_appearance),
     (SettingsTab::Appearance, &["artist", "signature"], settings_artists),
     (SettingsTab::Downloads, &["download", "offline", "folder", "storage", "mp3", "m4a"], settings_downloads),
     (SettingsTab::Devices, &["connect", "device", "phone", "android", "pair", "hand off", "remote", "qr"], settings_connect),
@@ -3799,6 +3799,26 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
         setting_row(ui, "Animated background", Some("The album art slowly drifts behind dark pages and now playing."), |ui| {
             toggle(ui, &mut app.anim_bg, "Animated background");
         });
+        divider(ui);
+        let mut pick = None;
+        setting_row(ui, "Station background", Some("How the cover's colours mix behind a station on dark pages. Needs the animated background."), |ui| {
+            let btn = dropdown_button(ui, app.station_bg.label(), 160.0, "Station background");
+            egui::Popup::menu(&btn).show(|ui| {
+                ui.set_width(160.0);
+                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                ui.add_space(4.0);
+                for s in crate::water::Style::ALL {
+                    if option_row(ui, s.label(), s == app.station_bg).clicked() {
+                        pick = Some(s);
+                        ui.close();
+                    }
+                }
+                ui.add_space(4.0);
+            });
+        });
+        if let Some(s) = pick {
+            app.station_bg = s;
+        }
         divider(ui);
         setting_row(
             ui,

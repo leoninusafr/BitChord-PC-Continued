@@ -346,6 +346,12 @@ impl App {
                 }
                 self.station_rename = None;
             }
+            Action::StationLook(id, look) => {
+                if let Some(s) = self.stations.iter_mut().find(|s| s.id == id) {
+                    s.look = look;
+                    self.save_stations();
+                }
+            }
             Action::DeleteStation(id) => {
                 self.stations.retain(|s| s.id != id);
                 self.save_stations();

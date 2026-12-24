@@ -964,7 +964,15 @@ impl Backend {
                 Req::Art { key, url } => {
                     // The backdrop is a 64 px blur; fetch near that, not the 544 px art.
                     let url = model::sized(&url, 2 * crate::art::SIZE);
-                    let bytes = self.http().get(&url).send().await?.error_for_status()?.bytes().await?;
+                    let get = || async { self.http().get(&url).send().await?.error_for_status()?.bytes().await };
+                    let bytes = match get().await {
+                        Ok(b) => b,
+                        // Once more, or the last song's colours would stay behind this one.
+                        Err(_) => {
+                            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                            get().await?
+                        }
+                    };
                     let art = tokio::task::spawn_blocking(move || crate::art::process(&bytes)).await??;
                     Resp::Art { key, art }
                 }

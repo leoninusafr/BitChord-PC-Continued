@@ -49,6 +49,7 @@ use crate::model::{Card, Chip, Shelf, Target, Track};
 use crate::glass::LiquidGlass;
 use crate::shader::Background;
 use crate::theme;
+use crate::water::Water;
 use lists::{LIKED_MUSIC, Lists};
 use queue::Queue;
 use dev::{dev_pace, dev_screenshot, dev_var};
@@ -221,6 +222,8 @@ pub enum Action {
     StationBlock(String, String),
     RenameStation(String, String),
     DeleteStation(String),
+    /// Station, and the style of its picture (None: whatever suits it).
+    StationLook(String, Option<crate::sleeve::Style>),
 }
 
 enum Dialog {
@@ -386,6 +389,11 @@ pub struct App {
     /// an album's or artist's songs (`Req::PlayCollection`).
     play_pending: Option<(Target, bool)>,
     bg: Option<Background>,
+    /// What stations' pages have behind them instead, in which style, and where on the
+    /// page the record was last.
+    water: Option<Water>,
+    station_bg: crate::water::Style,
+    record_at: egui::Pos2,
     pub(super) glass: Option<LiquidGlass>,
 
     // navigation
@@ -477,6 +485,8 @@ pub struct App {
 
     // visuals
     art_key: Option<String>,
+    /// The art of the song Automix is bringing in, for when it takes over.
+    next_art: Option<(String, crate::art::Art)>,
     art_changed: f64,
     /// Artist page whose "Top songs" list is currently expanded (reset on navigation).
     pub artist_top_expanded: Option<String>,
@@ -753,6 +763,7 @@ impl App {
         ch: Channels,
         media: Option<Media>,
         bg: Option<Background>,
+        water: Option<Water>,
         glass: Option<LiquidGlass>,
         storage: Option<&dyn eframe::Storage>,
     ) -> Self {
@@ -933,6 +944,10 @@ impl App {
             radio_pending: false,
             seek_drag: None,
             art_key: None,
+            next_art: None,
+            water,
+            station_bg: crate::water::Style::from_key(&dev_var("YTM_STATION_BG").map(str::to_owned).or_else(|| get("station_bg")).unwrap_or_default()),
+            record_at: egui::Pos2::ZERO,
             artist_top_expanded: None,
             artist_cache: Default::default(),
             artist_waiting: Default::default(),
@@ -2389,6 +2404,9 @@ impl eframe::App for App {
         }
         storage.set_string("anim_bg", b(self.anim_bg));
         storage.set_string("reactive_bg", b(self.reactive_bg));
+        if dev_var("YTM_STATION_BG").is_none() {
+            storage.set_string("station_bg", self.station_bg.key().to_owned());
+        }
         storage.set_string("liquid_glass_opt", b(self.liquid_glass));
         storage.set_string("cover_glow", b(self.cover_glow));
         storage.set_string("signature_api", self.signature_api.clone());
@@ -2435,6 +2453,9 @@ impl eframe::App for App {
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
         if let (Some(bg), Some(gl)) = (&self.bg, gl) {
             bg.destroy(gl);
+        }
+        if let (Some(water), Some(gl)) = (&self.water, gl) {
+            water.destroy(gl);
         }
         if let (Some(glass), Some(gl)) = (&self.glass, gl) {
             glass.destroy(gl);

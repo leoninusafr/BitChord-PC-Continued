@@ -36,6 +36,8 @@ mod motion;
 mod opus;
 mod preset;
 mod shader;
+mod sleeve;
+mod water;
 mod sponsorblock;
 mod stream;
 mod theme;
@@ -213,6 +215,11 @@ fn main() -> eframe::Result {
                 (_, Some(rs)) if shader => Some(shader::Background::new_wgpu(rs)),
                 _ => None,
             };
+            let water = match (&cc.gl, &cc.wgpu_render_state) {
+                (Some(gl), _) if shader => water::Water::new(gl).map_err(|e| log::warn!("station background unavailable: {e:#}")).ok(),
+                (_, Some(rs)) if shader => Some(water::Water::new_wgpu(rs)),
+                _ => None,
+            };
             let glass = match &cc.gl {
                 Some(gl) if shader => glass::LiquidGlass::new(gl).map_err(|e| log::warn!("liquid glass shader unavailable: {e:#}")).ok(),
                 _ => None,
@@ -224,6 +231,7 @@ fn main() -> eframe::Result {
                 ui::Channels { resp_rx, audio_rx, media_rx },
                 media,
                 bg,
+                water,
                 glass,
                 cc.storage,
             )))
