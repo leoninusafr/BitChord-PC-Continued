@@ -253,6 +253,20 @@ fn bass_swap(x: f32) -> f32 {
     smoothstep((x - 0.47) / 0.06)
 }
 
+/// How far a song's singing is held back at this point of a mix: the next one's until the
+/// song before has stopped singing. Two people singing different words is what sounds wrong.
+fn voice_held(ramp: Option<Ramp>) -> f32 {
+    let x = |at: u32, len: u32| at as f32 / len as f32;
+    match ramp {
+        Some(Ramp::BeatOut { at, len, .. }) => smoothstep((x(at, len) - 0.36) / 0.2),
+        Some(Ramp::BeatIn { at, len }) => 1.0 - smoothstep((x(at, len) - 0.44) / 0.2),
+        // These change over later (see `mix_handoff`).
+        Some(Ramp::MixOut { at, len, .. }) => smoothstep((x(at, len) - 0.42) / 0.2),
+        Some(Ramp::MixIn { at, len }) => 1.0 - smoothstep((x(at, len) - 0.54) / 0.2),
+        _ => 0.0,
+    }
+}
+
 const AUTOMIX_FADE: u32 = 1 << 31;
 const BEAT_FADE: u32 = 1 << 30;
 const FX_MAX_FRAMES: usize = 48_000;
@@ -267,6 +281,9 @@ struct MixFx {
     body: [f32; 8],
     mid: [f32; 8],
     mid_k: f32,
+    /// What both speakers have in common, below and up to the top of a voice.
+    voice: [f32; 2],
+    voice_k: [f32; 2],
     low_k: f32,
     body_k: f32,
     beat: f32,
@@ -295,6 +312,8 @@ impl MixFx {
             body: [0.0; 8],
             mid: [0.0; 8],
             mid_k: 1.0 - (-std::f32::consts::TAU * 1500.0 / rate as f32).exp(),
+            voice: [0.0; 2],
+            voice_k: [200.0, 8000.0].map(|hz: f32| 1.0 - (-std::f32::consts::TAU * hz / rate as f32).exp()),
             low_k: 1.0 - (-std::f32::consts::TAU * 180.0 / rate as f32).exp(),
             body_k: 1.0 - (-std::f32::consts::TAU * 4000.0 / rate as f32).exp(),
             beat: 0.5 * rate as f32,
@@ -326,6 +345,17 @@ impl MixFx {
         let a = (self.frame + frames - whole) % frames;
         let b = (a + frames - 1) % frames;
         self.ring[a * self.channels + self.channel] * (1.0 - frac) + self.ring[b * self.channels + self.channel] * frac
+    }
+
+    /// Take the singing out by `held` (0 to 1): it's mixed to the middle, where the rest of
+    /// a song mostly isn't. The bass stays.
+    fn hold_voice(&mut self, l: f32, r: f32, held: f32) -> (f32, f32) {
+        let middle = 0.5 * (l + r);
+        for (v, k) in self.voice.iter_mut().zip(self.voice_k) {
+            *v += k * (middle - *v);
+        }
+        let out = 0.9 * held * (self.voice[1] - self.voice[0]);
+        (l - out, r - out)
     }
 
     fn process(&mut self, input: f32, ramp: Option<Ramp>) -> f32 {
@@ -395,6 +425,7 @@ impl MixFx {
         self.low.fill(0.0);
         self.body.fill(0.0);
         self.mid.fill(0.0);
+        self.voice.fill(0.0);
         self.frame = 0;
         self.channel = 0;
         self.tail = None;
@@ -420,6 +451,8 @@ struct Meter<S> {
     analysis: Arc<OnceLock<Option<f32>>>,
     analysis_acc: f32,
     fx: Option<MixFx>,
+    /// The right speaker's half of a frame whose left one has gone out.
+    right: Option<f32>,
     pp_pos: f32,
     pp_step_down: f32,
     pp_step_up: f32,
@@ -525,6 +558,7 @@ impl<S: rodio::Source> Meter<S> {
             analysis,
             analysis_acc: 0.0,
             fx,
+            right: None,
             pp_pos,
             pp_step_down,
             pp_step_up,
@@ -583,7 +617,20 @@ impl<S: rodio::Source> Iterator for Meter<S> {
         {
             return None;
         }
-        let mut s = self.inner.next()?;
+        let mut s = match self.right.take() {
+            Some(r) => r,
+            None => {
+                let l = self.inner.next()?;
+                match &mut self.fx {
+                    Some(fx) if fx.channels == 2 && fx.channel == 0 && matches!(self.ramp, Some(Ramp::MixIn { .. } | Ramp::MixOut { .. } | Ramp::BeatIn { .. } | Ramp::BeatOut { .. })) => {
+                        let (l, r) = fx.hold_voice(l, self.inner.next()?, voice_held(self.ramp));
+                        self.right = Some(r);
+                        l
+                    }
+                    _ => l,
+                }
+            }
+        };
         if !self.tempo.done {
             self.analysis_acc += s * s;
         }
@@ -655,6 +702,7 @@ impl<S: rodio::Source> rodio::Source for Meter<S> {
         self.inner.try_seek(pos)?;
         self.ramp = None;
         self.wait = None;
+        self.right = None;
         self.channel = 0;
         self.acc = 0.0;
         self.analysis_acc = 0.0;
@@ -1204,7 +1252,11 @@ fn run(
                 for f in fading.iter_mut().filter(|f| f.waiting.is_some()) {
                     // A song that ended on its own gets the full phrase; a skip stays quick.
                     fade_in = f.start(if f.natural { natural_len } else { skip_len }, status.automix.load(Ordering::Relaxed));
-                    log::debug!("audio: crossfade into generation {generation} over {fade_in} ms");
+                    log::info!("audio: crossfade into generation {generation} over {fade_in} ms{}", if f.natural { "" } else { " (skipped)" });
+                }
+                if fade_in == 0 && at.is_zero() && status.automix.load(Ordering::Relaxed) {
+                    // The song before had already ended, or nothing was playing.
+                    log::info!("audio: generation {generation} starts without a mix");
                 }
                 fade_out = Arc::new(AtomicU32::new(0));
                 let mix = fade_in > 0 && status.automix.load(Ordering::Relaxed);
@@ -1666,6 +1718,107 @@ mod tests {
         assert_eq!(fx.process(-0.25, None), -0.25);
     }
 
+    #[test]
+    fn only_one_song_sings_during_a_mix() {
+        use std::num::NonZero;
+        let rate = 48_000;
+        // A frame's left and right: a voice in the middle, or an instrument to one side.
+        let song = |hz: f32, middle: bool| {
+            let v = (0..rate * 2).flat_map(|i| {
+                let s = (i as f32 * hz * std::f32::consts::TAU / rate as f32).sin() * 0.3;
+                [s, if middle { s } else { -s }]
+            });
+            rodio::buffer::SamplesBuffer::new(NonZero::new(2).unwrap(), NonZero::new(rate).unwrap(), v.collect::<Vec<_>>())
+        };
+        // How loud a two-second song still is around `x` of a mix, next to its fade alone.
+        let level = |hz: f32, middle: bool, incoming: bool, x: f32| {
+            let status = Arc::new(AudioStatus::default());
+            status.automix.store(true, Ordering::Relaxed);
+            let len = 2000;
+            let mut m = Meter::new(song(hz, middle), status, 0, Arc::new(AtomicU32::new(if incoming { 0 } else { len | AUTOMIX_FADE | BEAT_FADE })), false, Arc::new(OnceLock::from(None)));
+            if incoming {
+                m.ramp = Some(Ramp::BeatIn { at: 0, len: m.samples(len) });
+            }
+            let out: Vec<f32> = m.by_ref().collect();
+            let at = (x * out.len() as f32) as usize;
+            let gain = beat_gain(if incoming { x } else { 1.0 - x });
+            out[at - 2000..at + 2000].iter().fold(0.0f32, |a, s| a.max(s.abs())) / (0.3 * gain)
+        };
+        // The next song's voice waits, and the last one's is gone after the middle.
+        assert!(level(1000.0, true, true, 0.3) < 0.3 && level(1000.0, true, false, 0.7) < 0.3);
+        assert!(level(1000.0, true, true, 0.8) > 0.9 && level(1000.0, true, false, 0.2) > 0.9);
+        // What isn't in the middle plays on.
+        assert!(level(1000.0, false, true, 0.3) > 0.7 && level(1000.0, false, false, 0.7) > 0.7);
+    }
+
+    /// Real sung songs over each other: how much of either voice is left, and that the mix
+    /// doesn't get thin where they change over.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads songs"]
+    async fn live_voices_take_turns() {
+        use std::num::NonZero;
+        let dir = std::path::PathBuf::from(std::env::var("BEATS_DIR").unwrap());
+        let api = Arc::new(crate::ytmapi::Api::new(&dir));
+        let mut jobs = tokio::task::JoinSet::new();
+        for (id, name) in [("rYEDA3JcQqw", "Rolling in the Deep"), ("hLQl3WQQoQ0", "Someone Like You"), ("OPf0YbXqDm0", "Uptown Funk"), ("Zi_XLOBDo_Y", "Billie Jean")] {
+            let api = api.clone();
+            jobs.spawn(async move {
+                let http = reqwest::Client::new();
+                let vd = api.visitor_data(false).await.unwrap();
+                let mut s = crate::innertube::audio_stream(&http, id, &vd, false).await;
+                for _ in 0..5 {
+                    if s.is_err() {
+                        s = crate::innertube::audio_stream(&http, id, &vd, false).await;
+                    }
+                }
+                let s = s.unwrap();
+                let shared = Shared::new(s.size, s.duration_ms, s.loudness_db, crate::stream::Format::from_opus(s.opus), None, false);
+                crate::stream::download(http, s.url, crate::innertube::UA.to_owned(), shared.clone(), None, crate::stream::Ranging::Query).await;
+                let d = stream::decoder(shared, false).unwrap();
+                let rate = rodio::Source::sample_rate(&d).get();
+                assert_eq!(rodio::Source::channels(&d).get(), 2);
+                (name, rate, d.skip(rate as usize * 2 * 60).take(rate as usize * 2 * 8).collect::<Vec<f32>>())
+            });
+        }
+        let songs = jobs.join_all().await;
+        let run = |rate: u32, x: &[f32], incoming: bool, hold: bool| {
+            let status = Arc::new(AudioStatus::default());
+            status.automix.store(true, Ordering::Relaxed);
+            let src = rodio::buffer::SamplesBuffer::new(NonZero::new(2).unwrap(), NonZero::new(rate).unwrap(), x.to_vec());
+            let mut m = Meter::new(src, status, 0, Arc::new(AtomicU32::new(if incoming { 0 } else { 7900 | AUTOMIX_FADE | BEAT_FADE })), false, Arc::new(OnceLock::from(None)));
+            if incoming {
+                m.ramp = Some(Ramp::BeatIn { at: 0, len: m.samples(7900) });
+            }
+            if !hold {
+                m.fx.as_mut().unwrap().voice_k = [0.0; 2];
+            }
+            m.collect::<Vec<f32>>()
+        };
+        let db = |x: f32| 10.0 * (x + 1e-9).log10();
+        // Loudness in ten steps: all of it, or what's in the middle between 300 and 3000 Hz.
+        let steps = |x: &[f32], rate: u32, voice: bool| -> Vec<f32> {
+            let k = [300.0, 3000.0].map(|hz: f32| 1.0 - (-std::f32::consts::TAU * hz / rate as f32).exp());
+            let mut f = [0.0f32; 2];
+            let y: Vec<f32> = x.chunks_exact(2).map(|c| {
+                let m = 0.5 * (c[0] + c[1]);
+                f[0] += k[0] * (m - f[0]);
+                f[1] += k[1] * (m - f[1]);
+                if voice { (f[1] - f[0]).powi(2) } else { 0.5 * (c[0] * c[0] + c[1] * c[1]) }
+            }).collect();
+            y.chunks(y.len() / 10).take(10).map(|c| c.iter().sum::<f32>() / c.len() as f32).collect()
+        };
+        for (i, (an, ar, a)) in songs.iter().enumerate() {
+            let (bn, br, b) = &songs[(i + 1) % songs.len()];
+            println!("{an} > {bn}");
+            for hold in [false, true] {
+                let (x, y) = (run(*ar, a, false, hold), run(*br, b, true, hold));
+                let (vx, vy) = (steps(&x, *ar, true), steps(&y, *br, true));
+                let (tx, ty) = (steps(&x, *ar, false), steps(&y, *br, false));
+                let show = |v: Vec<f32>| v.iter().map(|x| format!("{x:4.0}")).collect::<Vec<_>>().join(" ");
+                println!("  hold {hold:5} quieter voice {} | whole mix {}", show(vx.iter().zip(&vy).map(|(x, y)| db(x.min(*y))).collect()), show(tx.iter().zip(&ty).map(|(x, y)| db(x + y)).collect()));
+            }
+        }
+    }
     #[test]
     fn automix_repeat_and_flanger_are_audible() {
         let mut fx = MixFx::new(48_000, 1).unwrap();
