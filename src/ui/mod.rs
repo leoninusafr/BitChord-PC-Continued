@@ -10,6 +10,7 @@ pub mod details;
 pub mod devices_dialog;
 mod dev;
 mod dialogs;
+mod drops;
 mod glyphs;
 mod integrations;
 mod jam;
@@ -749,6 +750,9 @@ pub(super) struct MixFrom {
     /// Its length and the handoff's length, in seconds.
     pub(super) total: f32,
     pub(super) mix: f32,
+    /// How much of its end the seek bar marks: that stays where it was as the mix begins,
+    /// though the blend itself may be shorter.
+    pub(super) marked: f32,
     /// The audio thread has taken the handoff: the position reads the next song's again.
     pub(super) started: bool,
     /// The player has handed the screen to the next song. The mix keeps running after

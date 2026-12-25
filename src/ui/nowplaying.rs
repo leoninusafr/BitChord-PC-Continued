@@ -83,7 +83,7 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
     use crate::preset::{Layout, Side};
     // An Automix handoff keeps the outgoing song here until the next one is the louder
     // of the two (see `MixFrom`): its track, seek line and lyrics lag the queue's switch.
-    let hold = app.mix_hold().map(|h| (h.total, h.mix, app.mix_hold_pos(h)));
+    let hold = app.mix_hold().map(|h| (h.total, h.marked, app.mix_hold_pos(h)));
     let Some(track) = app.current().cloned() else { return };
     let track = match &hold {
         Some(_) => app.shown().cloned().unwrap_or(track),
@@ -343,7 +343,7 @@ fn art_side(cs: &crate::preset::CoverStyle, col: Rect) -> f32 {
 fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Track, no_lyrics: bool, now: f64, px: u32) {
     use crate::preset::Shape;
     // A handoff's outgoing song is still what's heard: its star, menu and seek are its own.
-    let hold = app.mix_hold().map(|h| (h.total, h.mix, app.mix_hold_pos(h)));
+    let hold = app.mix_hold().map(|h| (h.total, h.marked, app.mix_hold_pos(h)));
     let heard = if hold.is_some() { track.clone() } else { app.playing_track().cloned().unwrap_or_else(|| track.clone()) };
     let look = app.look();
     let cs = &look.cover;

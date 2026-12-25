@@ -67,7 +67,7 @@ impl App {
                             .unwrap_or(0.0);
                         let mix = self.audio.status.mix_secs(Some(std::time::Duration::from_secs_f32(total)));
                         if total > 0.0 && mix > 0.5 {
-                            self.pending_mix = Some(MixFrom { track: from, total, mix, started: false, released: false });
+                            self.pending_mix = Some(MixFrom { track: from, total, mix, marked: mix.min(total * 0.5), started: false, released: false });
                         }
                     }
                     let before = self.playing_id().map(str::to_owned);

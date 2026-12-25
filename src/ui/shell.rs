@@ -1609,7 +1609,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, _frosted: bool) {
     }
 
     let status = app.audio.status.clone();
-    let hold = app.mix_hold().map(|h| (h.total, h.mix, app.mix_hold_pos(h)));
+    let hold = app.mix_hold().map(|h| (h.total, h.marked, app.mix_hold_pos(h)));
     let track = match &hold {
         Some(_) => app.shown().cloned(),
         None => app.current().cloned(),

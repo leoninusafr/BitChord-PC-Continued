@@ -6,7 +6,7 @@ use egui::{Align2, Color32, Pos2, Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
 use super::pages::{CircleGlyph, Rows, circle_action};
 use super::shell::RAIL_W;
 use super::widgets::{self, icon_at, named, paint_cover, pill, text_at};
-use super::{Action, App, Page};
+use super::{Action, App, Page, drops};
 use crate::backend::Req;
 use crate::model::Track;
 use crate::radio::Station;
@@ -463,8 +463,8 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
     if let Some(t) = &label {
         *spins.entry(t.id.clone()).or_default() += step * 0.3;
     }
-    // Out of sight under the other, the next one turns to where that is.
-    if mixed.is_some_and(|e| e > 0.8)
+    // Gone into the record, the next one has turned as far as that.
+    if mix.is_some_and(|x| x > 0.65)
         && let Some((old, new)) = label.as_ref().zip(songs.get(at + 1))
     {
         let turned = spins.get(&old.id).copied().unwrap_or_default();
@@ -492,9 +492,10 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
         let far = (k as f32 + off).abs().min(1.0);
         pos.y += (turn * 0.7 - (k as f32 + off) * 0.9).sin() * 0.012 * r * run * smooth(0.0, 1.0, far);
         if mix.is_some() && (k == 0 || k == 1) {
-            // Under the record, one leaving it and one on its way there.
-            radius = r * 0.46;
-        } else if k == 0 {
+            // Those two are drops for now (see below).
+            continue;
+        }
+        if k == 0 {
             // From close up, down onto the station's own picture, with a little give.
             let high = 1.0 - smooth(0.0, 0.82, land);
             radius *= 1.0 + 1.1 * high * high.sqrt() - 0.015 * (std::f32::consts::PI * smooth(0.72, 1.0, land)).sin();
@@ -526,7 +527,7 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
         // Over the hard edge of the picture.
         let rim = if theme::light() { egui::Stroke::new(2.5, theme::bg()) } else { egui::Stroke::new(1.5, Color32::from_black_alpha((120.0 * alpha) as u8)) };
         p.circle_stroke(pos, radius, rim);
-        if k == 0 || k == 1 && mix.is_some() {
+        if k == 0 {
             continue;
         }
         let resp = named(ui.interact(Rect::from_center_size(pos, Vec2::splat(radius * 1.8)), id.with(("place", k)), Sense::click()), &t.title)
@@ -551,14 +552,21 @@ fn deck(app: &mut App, ui: &mut Ui, s: &Station) -> (Pos2, f32) {
         }
     }
 
-    if let Some((x, e)) = mix.zip(mixed)
+    if let Some(x) = mix
         && let Some((old, new)) = songs.get(at).zip(songs.get(at + 1))
     {
         shadow(&p, c, r, 1.0);
         let angle = spins.get(&old.id).copied().unwrap_or_default();
         let secs = app.mix_from.as_ref().map_or(9.0, |h| h.mix).min(12.0);
-        widgets::paint_morph(ui, c, r, &old.thumbs, &new.thumbs, 544, angle, e, x * secs, app.station_bg);
-        p.circle_stroke(c, r, if theme::light() { egui::Stroke::new(2.5, theme::bg()) } else { egui::Stroke::new(1.5, Color32::from_black_alpha(120)) });
+        let (enter, leave) = drops::ways(x);
+        // Turned, faded and floating like any song at its place on the lane.
+        let drop = |t: &Track, k: f32, side: f32| drops::Drop {
+            angle: spins.get(&t.id).copied().unwrap_or_default() + k * 0.7,
+            alpha: lane.at(side).2,
+            lift: (turn * 0.7 - k * 0.9).sin() * 0.012 * r * run * smooth(0.0, 1.0, k.abs()),
+        };
+        let mix = drops::Mix { from: &old.thumbs, to: &new.thumbs, x, secs: x * secs, slot: lane.at(1.0).0.x - c.x, angle, next: drop(new, 1.0 - enter, 1.0), last: drop(old, -leave, -1.0), style: app.station_bg };
+        drops::paint(ui, c, r, 544, &mix, if theme::light() { egui::Stroke::new(2.5, theme::bg()) } else { egui::Stroke::new(1.5, Color32::from_black_alpha(120)) });
     }
 
     // The label plays and pauses.
