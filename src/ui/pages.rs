@@ -3892,6 +3892,23 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
             ui.add_space(10.0);
         }
         divider(ui);
+        setting_row(ui, "Top of the sidebar", Some("Whether your stations or your playlists come first on the left."), |ui| {
+            let names = ["Stations", "Playlists"];
+            let btn = dropdown_button(ui, names[app.playlists_first as usize], 160.0, "Top of the sidebar");
+            egui::Popup::menu(&btn).show(|ui| {
+                ui.set_width(160.0);
+                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                ui.add_space(4.0);
+                for (first, name) in [false, true].into_iter().zip(names) {
+                    if option_row(ui, name, first == app.playlists_first).clicked() {
+                        app.playlists_first = first;
+                        ui.close();
+                    }
+                }
+                ui.add_space(4.0);
+            });
+        });
+        divider(ui);
         let hidden = app.hidden_playlists.len();
         let desc = match hidden {
             0 => "Nothing hidden. Right-click a playlist in the sidebar to hide it from there.".to_owned(),

@@ -918,10 +918,19 @@ fn played(app: &mut App, ui: &mut Ui, s: &Station, now: f64) {
 
 // ------------------------------------------------------------------- sidebar
 
-/// The sidebar's stations, above the playlists and round where those are square. `t`: how
-/// far the sidebar is collapsed, `a`: its labels' opacity.
-pub(super) fn sidebar(app: &mut App, ui: &mut Ui, t: f32, a: f32) {
-    const ROW: f32 = 42.0;
+const SIDEBAR_ROW: f32 = 42.0;
+
+/// How high the sidebar's stations may be with `room` left for them and the playlists:
+/// never more than a third of it; half a row shows there's more.
+pub(super) fn sidebar_rows(app: &App, ui: &Ui, room: f32) -> f32 {
+    let row = SIDEBAR_ROW + ui.spacing().item_spacing.y;
+    (app.stations.len() as f32 * row).min((4.5 * row).min(room * 0.36).max(SIDEBAR_ROW))
+}
+
+/// The sidebar's stations, beside the playlists and round where those are square. `t`: how
+/// far the sidebar is collapsed, `a`: its labels' opacity, `h`: see [`sidebar_rows`].
+pub(super) fn sidebar(app: &mut App, ui: &mut Ui, t: f32, a: f32, h: f32) {
+    const ROW: f32 = SIDEBAR_ROW;
     if app.stations.is_empty() {
         return;
     }
@@ -934,10 +943,6 @@ pub(super) fn sidebar(app: &mut App, ui: &mut Ui, t: f32, a: f32) {
     let song_key = egui::Id::unique("song-drag-payload");
     let dragged: Option<Track> = ui.ctx().data(|d| d.get_temp::<Option<Track>>(song_key).flatten());
     let stations = app.stations.clone();
-    // Never more than a third of what's left for the playlists; half a row shows there's more.
-    let gap = ui.spacing().item_spacing.y;
-    let max_h = (4.5 * (ROW + gap)).min(ui.available_height() * 0.36).max(ROW);
-    let h = (stations.len() as f32 * (ROW + gap)).min(max_h);
     egui::ScrollArea::vertical().id_salt("sidebar-stations").max_height(h).min_scrolled_height(h).auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
         for s in &stations {
             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());

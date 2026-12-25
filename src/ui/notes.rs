@@ -25,7 +25,8 @@ pub fn parse(md: &str) -> Vec<Block> {
     };
     for line in md.lines() {
         let t = line.trim();
-        if t.is_empty() {
+        // A blank line, or a rule between two versions.
+        if t.is_empty() || t.len() > 2 && t.bytes().all(|b| b == b'-') {
             flush(&mut para, &mut out);
         } else if t.starts_with('#') {
             flush(&mut para, &mut out);
@@ -127,12 +128,12 @@ pub fn show(ui: &mut Ui, blocks: &[Block], size: f32) {
 }
 
 /// The card's short list: feature headings and bullets (first sentence), up to
-/// three, plus how many more there are. A "Fixes" heading isn't an item itself.
+/// three, plus how many more there are. A heading over bullets isn't an item itself.
 pub fn summary(blocks: &[Block]) -> (Vec<String>, usize) {
     let mut items = Vec::new();
-    for b in blocks {
+    for (i, b) in blocks.iter().enumerate() {
         match b {
-            Block::Heading(t) if !t.to_lowercase().starts_with("fix") => items.push(plain(t)),
+            Block::Heading(t) if matches!(blocks.get(i + 1), Some(Block::Para(_))) => items.push(plain(t)),
             Block::Bullet(t) => {
                 let t = plain(t);
                 let first = t.find(". ").map_or(t.as_str(), |i| &t[..i]);
@@ -269,18 +270,49 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
 
 /// "Updated to X" in the corner on the first launch of a new version.
 pub fn card(app: &mut App, ctx: &egui::Context) {
-    let Some(version) = app.whats_new.clone() else { return };
+    let Some(version) = app.whats_new.clone().filter(|_| app.update_card.is_none()) else { return };
     let Some(md) = app.updater.as_ref().and_then(|u| u.notes(&version)) else { return };
     let (items, more) = summary(&parse(&md));
     if items.is_empty() {
         app.whats_new = None;
         return;
     }
+    let (all, close, dismiss) = corner(app, ctx, "whats-new", &format!("Updated to {version}"), "Here's what changed.", &items, more, ["See all notes", "Got it"]);
+    if all {
+        app.notes_dialog = Some(NotesDialog { version: version.clone(), ready: false });
+    }
+    if all || close || dismiss {
+        app.whats_new = None;
+    }
+}
+
+/// "Update ready" in the corner, until it is answered: it waits there without covering
+/// what the app is being used for.
+pub fn update_card(app: &mut App, ctx: &egui::Context) {
+    let Some(version) = app.update_card.clone() else { return };
+    // The mini player has no room for it.
+    if app.notes_dialog.is_some() || ctx.content_rect().height() < 420.0 {
+        return;
+    }
+    let (items, more) = app.updater.as_ref().and_then(|u| u.notes(&version)).map(|md| summary(&parse(&md))).unwrap_or_default();
+    let (restart, later, dismiss) = corner(app, ctx, "update-ready", "Update ready", &format!("BitChord {version} is downloaded."), &items, more, ["Restart to update", "Later"]);
+    if restart || later || dismiss {
+        app.update_card = None;
+    }
+    if restart {
+        app.restart_to_update(ctx);
+    }
+}
+
+/// A card over the player bar on the right: a title, a short list and two buttons.
+/// Returns whether the first, the second or the X was clicked.
+#[allow(clippy::too_many_arguments)]
+fn corner(app: &App, ctx: &egui::Context, id: &str, title: &str, sub: &str, items: &[String], more: usize, buttons: [&str; 2]) -> (bool, bool, bool) {
     let screen = ctx.content_rect();
     let at = egui::pos2(screen.right() - 24.0, screen.bottom() - app.bar_height() - 20.0);
-    let t = theme::anim_bool(ctx, "whats-new-in", true, 0.35);
-    let (mut dismiss, mut all) = (false, false);
-    egui::Area::new(egui::Id::unique("whats-new"))
+    let t = theme::anim_bool(ctx, (id, "in"), true, 0.35);
+    let (mut first, mut second, mut dismiss) = (false, false, false);
+    egui::Area::new(egui::Id::unique(id))
         .order(egui::Order::Foreground)
         .pivot(egui::Align2::RIGHT_BOTTOM)
         .fixed_pos(at + vec2(0.0, 16.0 * (1.0 - t)))
@@ -292,16 +324,16 @@ pub fn card(app: &mut App, ctx: &egui::Context) {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
                         ui.add_space(4.0);
-                        ui.label(egui::RichText::new(format!("Updated to {version}")).font(theme::semibold(15.0)).color(theme::text()));
+                        ui.label(egui::RichText::new(title).font(theme::semibold(15.0)).color(theme::text()));
                         ui.add_space(3.0);
-                        ui.label(egui::RichText::new("Here's what changed.").font(theme::regular(13.0)).color(theme::text_dim()));
+                        ui.label(egui::RichText::new(sub).font(theme::regular(13.0)).color(theme::text_dim()));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                         dismiss = widgets::icon_button(ui, icon::X, 16.0, "Dismiss", false).clicked();
                     });
                 });
                 ui.add_space(10.0);
-                let mut lines: Vec<String> = items.clone();
+                let mut lines: Vec<String> = items.to_vec();
                 if more > 0 {
                     lines.push(if more == 1 { "+ 1 more change".to_owned() } else { format!("+ {more} more changes") });
                 }
@@ -321,17 +353,12 @@ pub fn card(app: &mut App, ctx: &egui::Context) {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    all = widgets::pill(ui, "See all notes", None, true).clicked();
-                    dismiss |= widgets::pill(ui, "Got it", None, false).clicked();
+                    first = widgets::pill(ui, buttons[0], None, true).clicked();
+                    second = widgets::pill(ui, buttons[1], None, false).clicked();
                 });
             });
         });
-    if all {
-        app.notes_dialog = Some(NotesDialog { version: version.clone(), ready: false });
-    }
-    if all || dismiss {
-        app.whats_new = None;
-    }
+    (first, second, dismiss)
 }
 
 #[cfg(test)]
@@ -355,5 +382,8 @@ mod tests {
         let (items, more) = summary(&parse(MD));
         assert_eq!(items, vec!["Uploads", "Mixes play again", "Icons are centred in their buttons"]);
         assert_eq!(more, 1);
+        // Two versions in one: neither their headings nor the rule between them.
+        let (items, more) = summary(&parse("### v2.1\n### Stations\n- One. More.\n\n---\n\n### v2.0\n- Two."));
+        assert_eq!((items, more), (vec!["One".to_owned(), "Two".to_owned()], 0));
     }
 }

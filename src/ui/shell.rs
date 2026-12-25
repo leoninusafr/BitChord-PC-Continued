@@ -269,7 +269,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         paint_sidebar_corner_morph(ui.painter(), panel_rect, top_cy, top_col);
     }
     const ICON_X: f32 = 24.0;
-    let t = sidebar_collapse(app, ui.ctx());
+    let t = sidebar_collapse(app, ui.ctx()).clamp(0.0, 1.0);
     let collapsed = app.sidebar_collapsed;
     // Labels fade out over the first two thirds of collapsing (and back in late).
     let a = ((1.0 - t) * 1.5 - 0.5).clamp(0.0, 1.0);
@@ -364,7 +364,11 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     let sep_y = line.center().y;
     ui.add_space(8.0 - 2.0 * t);
 
-    super::station::sidebar(app, ui, t, a);
+    let below = app.playlists_first && !app.stations.is_empty();
+    let stations_h = super::station::sidebar_rows(app, ui, ui.available_height() - if below { app.bar_height() } else { 0.0 });
+    if !below {
+        super::station::sidebar(app, ui, t, a, stations_h);
+    }
 
     // Playlists that appeared since the order was last changed join it at the end, so a
     // drag can place any of them.
@@ -390,8 +394,16 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         crate::update::State::Ready { version, .. } => Some(version),
         _ => None,
     });
+    // In a low window the playlists need the room; the card in the corner says it too.
+    // Heading and gaps with the stations' rows, when those come after the list.
+    let below_h = if below { stations_h + 26.0 * (1.0 - t) + 18.0 + 3.0 * ui.spacing().item_spacing.y } else { 0.0 };
+    let ready = ready.filter(|_| ui.available_height() - app.bar_height() - below_h > 64.0 + 74.0);
     // Room under the list: transfer or ready-to-restart card if active
-    let bottom_h = if transferring { 88.0 } else if ready.is_some() { 60.0 } else { 0.0 };
+    let cards_h = if transferring { 70.0 } else { 0.0 } + if ready.is_some() { 64.0 } else { 0.0 };
+    // The list runs on behind the player bar; cards stand above the bar, and it ends there.
+    let under = cards_h > 0.0 || below;
+    let behind_bar = if app.fullscreen || under { 0.0 } else { app.bar_height() };
+    let bottom_h = cards_h + below_h + if under && !app.fullscreen { app.bar_height() } else { 0.0 };
     let list_h = (ui.available_height() - bottom_h).max(0.0);
     ui.allocate_ui(vec2(ui.available_width(), list_h), |ui| {
         if !app.logged_in {
@@ -448,7 +460,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             }
         }
         let bars = if t > 0.0 { egui::scroll_area::ScrollBarVisibility::AlwaysHidden } else { egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded };
-        let bar_pad = if app.fullscreen { 0.0 } else { app.bar_height() };
+        let bar_pad = behind_bar;
         let sb_init_id = egui::Id::unique("sidebar-pl-init-top");
         let sb_init_top = ui.ctx().data_mut(|d| {
             let done = d.get_temp::<bool>(sb_init_id).unwrap_or(false);
@@ -459,8 +471,9 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         });
         let mut sb_area = egui::ScrollArea::vertical()
             .id_salt("sidebar-pl")
+            .min_scrolled_height(0.0)
             .scroll_bar_rect(widgets::scroll_bar_rect_above_bar(ui, bar_pad))
-            .auto_shrink(false)
+            .auto_shrink([false, below])
             .scroll_bar_visibility(bars);
         if sb_init_top {
             sb_area = sb_area.vertical_scroll_offset(0.0);
@@ -792,11 +805,13 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     *slot.lock().unwrap() = Some((src, res));
                 });
             }
-            if !app.fullscreen {
-                ui.add_space(app.bar_height());
-            }
+            ui.add_space(behind_bar);
         });
     });
+    if below {
+        ui.add_space(8.0);
+        super::station::sidebar(app, ui, t, a, stations_h);
+    }
     if let Some(id) = hide {
         app.hidden_playlists.insert(id);
     }
@@ -823,7 +838,8 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             }
             let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
             ui.painter().rect_filled(rect, 12.0, theme::with_alpha(look.accent, 0.22 + 0.12 * h));
-            glyphs::draw(ui, pos2(rect.left() + ICON_X, rect.center().y), LUCIDE, glyphs::SPARKLES, theme::text());
+            let icon_cx = ICON_X + ((RAIL_W - 28.0) * 0.5 - ICON_X) * t;
+            glyphs::draw(ui, pos2(rect.left() + icon_cx, rect.center().y), LUCIDE, glyphs::SPARKLES, theme::text());
             if a > 0.0 {
                 ui.painter().text(pos2(rect.left() + 46.0, rect.top() + 17.0), Align2::LEFT_CENTER, "Restart to update", theme::semibold(13.5), theme::with_alpha(theme::text(), a));
                 ui.painter().text(pos2(rect.left() + 46.0, rect.top() + 35.0), Align2::LEFT_CENTER, format!("BitChord {v}"), theme::regular(12.0), theme::with_alpha(theme::text(), 0.75 * a));

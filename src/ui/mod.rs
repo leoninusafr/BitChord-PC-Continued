@@ -670,6 +670,8 @@ pub struct App {
     /// When the last automatic update check ran (app time, s).
     update_checked: Option<f64>,
     update_announced: bool,
+    /// The version the "Update ready" card in the corner is about, until it is answered.
+    update_card: Option<String>,
     /// Release notes dialog (update ready, or "See all notes").
     notes_dialog: Option<notes::NotesDialog>,
     /// Version whose "Updated to" card is showing, on the first launch after an update.
@@ -697,6 +699,8 @@ pub struct App {
     close_to_tray: bool,
     /// Show the Downloads tab in the left sidebar.
     pub show_downloads: bool,
+    /// The sidebar has the playlists above the stations.
+    playlists_first: bool,
     /// Settings › Window: draw with wgpu (Vulkan) from the next start (renderer.rs).
     pub(super) wgpu_renderer: bool,
     /// The app icon (`appicon::ALL` id) shown on the window and in the tray.
@@ -912,6 +916,7 @@ impl App {
             autostart: crate::autostart::is_enabled(),
             close_to_tray: get("close_to_tray").is_some_and(|v| v == "1"),
             show_downloads: get("show_downloads").is_none_or(|v| v == "1"),
+            playlists_first: get("playlists_first").is_some_and(|v| v == "1"),
             wgpu_renderer,
             app_icon,
             tray: None,
@@ -926,6 +931,7 @@ impl App {
             coll_search: None,
             update_checked: None,
             update_announced: false,
+            update_card: None,
             notes_dialog: None,
             // First launch of a newer version than last time: show what changed.
             // YTM_WHATS_NEW=1 shows the card for this version regardless.
@@ -2278,6 +2284,7 @@ impl eframe::App for App {
         playlist_sync::render_conflict_popup(self, &ctx);
         devices_dialog::devices_dialog(self, &ctx);
         notes::card(self, &ctx);
+        notes::update_card(self, &ctx);
         notes::dialog(self, &ctx);
         if let Some(url) = self.share_pending.take() { ctx.copy_text(url); }
         shell::suggestions(self, &ctx);
@@ -2376,6 +2383,7 @@ impl eframe::App for App {
         }
         storage.set_string("close_to_tray", b(self.close_to_tray));
         storage.set_string("show_downloads", b(self.show_downloads));
+        storage.set_string("playlists_first", b(self.playlists_first));
         storage.set_string("sidebar_collapsed", b(self.sidebar_collapsed));
         // The sidebar's playlist order, completed with any playlist that appeared since
         // it was last changed (so a drag can place them all).

@@ -5,7 +5,11 @@ use std::time::Duration;
 
 use crate::backend;
 
-use super::{App, dev_var, notes, updatable};
+use super::{App, dev_var, updatable};
+
+/// Seconds between looking for a new version: on its own, and with the window in front.
+const UPDATE_CHECK: f64 = 30.0 * 60.0;
+const UPDATE_CHECK_BACK: f64 = 10.0 * 60.0;
 
 impl App {
     pub(super) fn set_discord_enabled(&mut self, enabled: bool) {
@@ -270,7 +274,11 @@ impl App {
         let Some(u) = self.updater.clone() else { return };
         let due = match self.update_checked {
             None => now > 8.0,
-            Some(t) => now - t > 6.0 * 3600.0 && !matches!(u.state(), State::Ready { .. }),
+            // Coming back to the window looks again too: it may have been open for days.
+            Some(t) => {
+                let every = if ctx.input(|i| i.viewport().focused == Some(true)) { UPDATE_CHECK_BACK } else { UPDATE_CHECK };
+                now - t > every && !matches!(u.state(), State::Ready { .. })
+            }
         };
         let enabled = updatable() && dev_var("YTM_BACKGROUND").is_none_or(|_| dev_var("YTM_UPDATE_FORCE").is_some() || dev_var("YTM_UPDATE_FEED").is_some());
         if enabled && due {
@@ -278,14 +286,14 @@ impl App {
             u.check();
         } else if enabled {
             // An idle app doesn't repaint on its own: wake up when the next check is due.
-            let next = self.update_checked.map_or(8.0, |t| t + 6.0 * 3600.0);
+            let next = self.update_checked.map_or(8.0, |t| t + UPDATE_CHECK);
             ctx.request_repaint_after(Duration::from_secs_f64((next - now).max(0.5) + 0.1));
         }
         if let State::Ready { version, .. } = u.state()
             && !self.update_announced
         {
             self.update_announced = true;
-            self.notes_dialog = Some(notes::NotesDialog { version, ready: true });
+            self.update_card = Some(version);
         }
     }
 
