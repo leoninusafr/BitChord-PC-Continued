@@ -197,15 +197,12 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
     let Some(d) = app.notes_dialog.clone() else { return };
     let body = app.updater.as_ref().and_then(|u| u.notes(&d.version));
     let (mut close, mut restart) = (false, false);
-    let accent = app.accent_color();
     let modal = egui::Modal::new(egui::Id::unique("release-notes")).frame(surface()).backdrop_color(theme::shadow(0.55)).show(ctx, |ui| {
         let w = 540.0_f32.min(ctx.content_rect().width() - 48.0);
         ui.set_width(w);
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 24, bottom: 18 }).show(ui, |ui| {
             ui.horizontal(|ui| {
-                widgets::icon_at(ui, ui.cursor().min + vec2(8.0, 8.0), icon::SPARKLES, 15.0, accent);
-                ui.add_space(22.0);
                 let label = if d.ready { "UPDATE READY" } else { "WHAT'S NEW" };
                 let mut j = LayoutJob::default();
                 j.append(label, 0.0, TextFormat { font_id: theme::semibold(12.0), color: theme::text_dim(), extra_letter_spacing: 1.0, ..Default::default() });
@@ -295,7 +292,7 @@ pub fn update_card(app: &mut App, ctx: &egui::Context) {
         return;
     }
     let (items, more) = app.updater.as_ref().and_then(|u| u.notes(&version)).map(|md| summary(&parse(&md))).unwrap_or_default();
-    let (restart, later, dismiss) = corner(app, ctx, "update-ready", "Update ready", &format!("BitChord {version} is downloaded."), &items, more, ["Restart to update", "Later"]);
+    let (restart, later, dismiss) = corner(app, ctx, "update-ready", "Update ready", &format!("BitChord {version} installs when you close the app."), &items, more, ["Restart to update", "Later"]);
     if restart || later || dismiss {
         app.update_card = None;
     }

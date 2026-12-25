@@ -45,7 +45,13 @@ pub const USERS: &[u8] = include_bytes!("../../assets/icon/glyphs/users.png");
 pub const SETTINGS: &[u8] = include_bytes!("../../assets/icon/glyphs/settings.png");
 pub const PERSON_CIRCLE: &[u8] = include_bytes!("../../assets/icon/glyphs/person_circle.png");
 pub const MENU: &[u8] = include_bytes!("../../assets/icon/glyphs/menu.png");
-pub const SPARKLES: &[u8] = include_bytes!("../../assets/icon/glyphs/sparkles.png");
+
+/// The same marks filled in, for the page that is open.
+pub const HOME_FILLED: &[u8] = include_bytes!("../../assets/icon/glyphs/home_filled.png");
+pub const LIBRARY_FILLED: &[u8] = include_bytes!("../../assets/icon/glyphs/library_filled.png");
+/// Exactly as large as [`HEART`], unlike [`HEART_FILLED`].
+pub const HEART_SOLID: &[u8] = include_bytes!("../../assets/icon/glyphs/heart_solid.png");
+pub const DOWNLOAD_FILLED: &[u8] = include_bytes!("../../assets/icon/glyphs/download_filled.png");
 
 /// The size the desktop app draws an Apple silhouette at (`DesktopAppleGlyph`).
 pub const APPLE_GLYPH: f32 = 24.0;

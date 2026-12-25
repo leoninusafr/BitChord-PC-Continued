@@ -308,7 +308,8 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     let mut go_to: Option<Page> = None;
     let look = NavLook::of(app);
     let app_accent = app.accent_color();
-    let nav = |ui: &mut Ui, glyph: &'static [u8], size: f32, label: &str, page: Page, selected: bool, is_active: bool, go_to: &mut Option<Page>| {
+    // `glyph`: its outline, and filled in for the page that is open.
+    let nav = |ui: &mut Ui, glyph: [&'static [u8]; 2], size: f32, label: &str, page: Page, selected: bool, is_active: bool, go_to: &mut Option<Page>| {
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::click());
         let mut resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
         if collapsed {
@@ -323,7 +324,9 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         let bg_rect = Rect::from_center_size(pos2(box_cx, rect.center().y), vec2(box_w, rect.height()));
         let icon_fg = nav_bg(ui, look, bg_rect, h, s);
         let icon_col = if is_active || (selected && theme::light()) { app_accent } else if selected { theme::strong() } else { icon_fg };
-        glyphs::draw(ui, pos2(icon_cx, rect.center().y), size, glyph, icon_col);
+        for (glyph, show) in glyph.into_iter().zip([1.0 - s, s]) {
+            glyphs::draw(ui, pos2(icon_cx, rect.center().y), size, glyph, theme::with_alpha(icon_col, show));
+        }
         if a > 0.0 {
             let fg = if is_active {
                 app_accent
@@ -351,11 +354,11 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     let liked_active = widgets::active_state(ui, &Target::Playlist(super::lists::LIKED_MUSIC.into())).is_some();
     const APPLE: f32 = glyphs::APPLE_GLYPH;
     const LUCIDE: f32 = glyphs::LUCIDE_GLYPH;
-    nav(ui, glyphs::HOME, APPLE, "Home", Page::Home, p == Page::Home, false, &mut go_to);
-    nav(ui, glyphs::LIBRARY, APPLE, "Library", Page::Library(LibTab::Playlists), matches!(p, Page::Library(LibTab::Playlists)), false, &mut go_to);
-    nav(ui, glyphs::HEART, APPLE, "Liked Songs", Page::Library(LibTab::Songs), matches!(p, Page::Library(LibTab::Songs)), liked_active, &mut go_to);
+    nav(ui, [glyphs::HOME, glyphs::HOME_FILLED], APPLE, "Home", Page::Home, p == Page::Home, false, &mut go_to);
+    nav(ui, [glyphs::LIBRARY, glyphs::LIBRARY_FILLED], APPLE, "Library", Page::Library(LibTab::Playlists), matches!(p, Page::Library(LibTab::Playlists)), false, &mut go_to);
+    nav(ui, [glyphs::HEART, glyphs::HEART_SOLID], APPLE, "Liked Songs", Page::Library(LibTab::Songs), matches!(p, Page::Library(LibTab::Songs)), liked_active, &mut go_to);
     if app.show_downloads {
-        nav(ui, glyphs::DOWNLOAD, APPLE, "Downloads", Page::Downloads, p == Page::Downloads, false, &mut go_to);
+        nav(ui, [glyphs::DOWNLOAD, glyphs::DOWNLOAD_FILLED], APPLE, "Downloads", Page::Downloads, p == Page::Downloads, false, &mut go_to);
     }
 
     ui.add_space(8.0);
@@ -390,17 +393,11 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     let mut reorder: Option<(String, String)> = None;
     let mut hide: Option<String> = None;
     let transferring = super::transfer::sidebar_visible(app, ui.input(|i| i.time));
-    let ready = app.updater.as_ref().and_then(|u| match u.state() {
-        crate::update::State::Ready { version, .. } => Some(version),
-        _ => None,
-    });
-    // In a low window the playlists need the room; the card in the corner says it too.
     // Heading and gaps with the stations' rows, when those come after the list.
     let below_h = if below { stations_h + 26.0 * (1.0 - t) + 18.0 + 3.0 * ui.spacing().item_spacing.y } else { 0.0 };
-    let ready = ready.filter(|_| ui.available_height() - app.bar_height() - below_h > 64.0 + 74.0);
-    // Room under the list: transfer or ready-to-restart card if active
-    let cards_h = if transferring { 70.0 } else { 0.0 } + if ready.is_some() { 64.0 } else { 0.0 };
-    // The list runs on behind the player bar; cards stand above the bar, and it ends there.
+    // Room under the list: the transfer card if active
+    let cards_h = if transferring { 70.0 } else { 0.0 };
+    // The list runs on behind the player bar; the card stands above the bar, and it ends there.
     let under = cards_h > 0.0 || below;
     let behind_bar = if app.fullscreen || under { 0.0 } else { app.bar_height() };
     let bottom_h = cards_h + below_h + if under && !app.fullscreen { app.bar_height() } else { 0.0 };
@@ -417,7 +414,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 }
             } else {
                 ui.multiply_opacity(2.0 * t - 1.0);
-                nav(ui, glyphs::PERSON_CIRCLE, LUCIDE, "Sign in", Page::Settings, false, false, &mut go_to);
+                nav(ui, [glyphs::PERSON_CIRCLE; 2], LUCIDE, "Sign in", Page::Settings, false, false, &mut go_to);
             }
             return;
         }
@@ -821,7 +818,6 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             app.playlist_order.insert(to.min(app.playlist_order.len()), id);
         }
     }
-    let mut restart = false;
     ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
         if !app.fullscreen {
             ui.add_space(app.bar_height());
@@ -829,27 +825,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         if transferring {
             super::transfer::sidebar_card(app, ui, collapsed, a, ICON_X);
         }
-        if let Some(v) = &ready {
-            ui.add_space(6.0);
-            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
-            let mut resp = named(resp, "Restart to update").on_hover_cursor(egui::CursorIcon::PointingHand);
-            if collapsed {
-                resp = resp.on_hover_text(format!("Restart to update to BitChord {v}"));
-            }
-            let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
-            ui.painter().rect_filled(rect, 12.0, theme::with_alpha(look.accent, 0.22 + 0.12 * h));
-            let icon_cx = ICON_X + ((RAIL_W - 28.0) * 0.5 - ICON_X) * t;
-            glyphs::draw(ui, pos2(rect.left() + icon_cx, rect.center().y), LUCIDE, glyphs::SPARKLES, theme::text());
-            if a > 0.0 {
-                ui.painter().text(pos2(rect.left() + 46.0, rect.top() + 17.0), Align2::LEFT_CENTER, "Restart to update", theme::semibold(13.5), theme::with_alpha(theme::text(), a));
-                ui.painter().text(pos2(rect.left() + 46.0, rect.top() + 35.0), Align2::LEFT_CENTER, format!("BitChord {v}"), theme::regular(12.0), theme::with_alpha(theme::text(), 0.75 * a));
-            }
-            restart = resp.clicked();
-        }
     });
-    if restart {
-        app.restart_to_update(ui.ctx());
-    }
     if let Some(page) = go_to {
         if matches!(page, Page::Search(_)) {
             // Search lands on the search page with the caret in the box; already there,

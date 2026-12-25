@@ -3035,10 +3035,10 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
                     ui.spinner();
                 }
                 State::Ready { version, .. } => {
-                    if pill(ui, "Update & Restart", Some(icon::SPARKLES), true).clicked() {
+                    if pill(ui, "Update & Restart", Some(icon::DOWNLOAD), true).clicked() {
                         *do_restart = true;
                     }
-                    if pill(ui, "What's new", Some(icon::SPARKLES), false).clicked() {
+                    if pill(ui, "What's new", None, false).clicked() {
                         *open_notes = Some((version.clone(), true));
                     }
                 }
@@ -3048,7 +3048,7 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
                         chk = chk.on_hover_text(err);
                     }
                     *do_check = chk.clicked();
-                    if pill(ui, "What's new", Some(icon::SPARKLES), false).clicked() {
+                    if pill(ui, "What's new", None, false).clicked() {
                         *open_notes = Some((current.clone(), false));
                     }
                 }
