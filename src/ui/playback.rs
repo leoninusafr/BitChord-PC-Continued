@@ -13,10 +13,10 @@ use crate::model::Track;
 use super::queue::QueueFill;
 use super::{Action, App, MixFrom, PlayingAs, Repeat, Session, jam, lyric_prefs};
 
-/// Where in the blend the two songs trade places: the outgoing one holds its level for
-/// the first 30% (see `audio::mix_handoff`) and the curves are mirrors, so the next song
-/// becomes the louder of the two at 65% of the mix. That's when the player follows it.
-const MIX_SWITCH: f32 = 0.65;
+/// Where in the blend the two songs trade places: their curves are mirrors (see
+/// `audio::mix_gain`), so the next song becomes the louder of the two in the middle.
+/// That's when the player follows it.
+const MIX_SWITCH: f32 = 0.5;
 
 impl App {
     pub fn current(&self) -> Option<&Track> {

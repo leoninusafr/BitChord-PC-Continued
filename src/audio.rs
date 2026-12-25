@@ -210,7 +210,7 @@ impl AudioStatus {
     }
 }
 
-/// Sample-counted envelopes; Automix exchanges the lead at 65% of the blend.
+/// Sample-counted envelopes; Automix exchanges the lead in the middle of the blend.
 #[derive(Clone, Copy)]
 enum Ramp {
     In { at: u32, len: u32 },
@@ -235,18 +235,19 @@ impl Ramp {
         match self {
             Ramp::In { at, len } => at as f32 / len as f32,
             Ramp::Out { from, at, len } => from * (1.0 - at as f32 / len as f32),
-            Ramp::MixIn { at, len } => mix_handoff(at as f32 / len as f32),
-            Ramp::MixOut { from, at, len } => from * (1.0 - mix_handoff(at as f32 / len as f32)),
+            Ramp::MixIn { at, len } => mix_gain(at as f32 / len as f32),
+            Ramp::MixOut { from, at, len } => from * mix_gain(1.0 - at as f32 / len as f32),
             Ramp::BeatIn { at, len } => beat_gain(at as f32 / len as f32),
             Ramp::BeatOut { from, at, len } => from * beat_gain(1.0 - at as f32 / len as f32),
         }
     }
 }
 
-/// How far through an Automix handoff the songs are: nothing for its first 30% (the
-/// outgoing song keeps the floor), then a smooth swap over the rest.
-fn mix_handoff(x: f32) -> f32 {
-    smoothstep((x - 0.3) / 0.7)
+/// The next song's level through a mix off the beat (the outgoing one's is its mirror).
+/// Together they stay as loud as one song all the way: a dip in the middle sounds like the
+/// music stopping and starting again.
+fn mix_gain(x: f32) -> f32 {
+    (smoothstep(x / 0.7) * std::f32::consts::FRAC_PI_2).sin()
 }
 
 /// The next song's level through a mix on the beat (the outgoing one's is its mirror): up
@@ -268,9 +269,8 @@ fn voice_held(ramp: Option<Ramp>) -> f32 {
     match ramp {
         Some(Ramp::BeatOut { at, len, .. }) => smoothstep((x(at, len) - 0.36) / 0.2),
         Some(Ramp::BeatIn { at, len }) => 1.0 - smoothstep((x(at, len) - 0.44) / 0.2),
-        // These change over later (see `mix_handoff`).
-        Some(Ramp::MixOut { at, len, .. }) => smoothstep((x(at, len) - 0.42) / 0.2),
-        Some(Ramp::MixIn { at, len }) => 1.0 - smoothstep((x(at, len) - 0.54) / 0.2),
+        Some(Ramp::MixOut { at, len, .. }) => smoothstep((x(at, len) - 0.4) / 0.2),
+        Some(Ramp::MixIn { at, len }) => 1.0 - smoothstep((x(at, len) - 0.42) / 0.2),
         _ => 0.0,
     }
 }
@@ -395,8 +395,8 @@ impl MixFx {
         let mut history = input;
         if let Some((x, outgoing)) = blend {
             if c == 0 && self.ticks % 32 == 0 {
-                let handoff = mix_handoff(x);
-                self.bass = if outgoing { 1.0 - 0.85 * smoothstep((x - 0.35) / 0.3) } else { 0.15 + 0.85 * smoothstep((x - 0.58) / 0.25) };
+                let handoff = smoothstep(x);
+                self.bass = if outgoing { 1.0 - 0.85 * smoothstep((x - 0.4) / 0.2) } else { 0.15 + 0.85 * smoothstep((x - 0.4) / 0.2) };
                 self.treble = if outgoing { 1.0 - 0.5 * handoff } else { 0.7 + 0.3 * handoff };
                 self.wet = if outgoing { 0.4 * smoothstep((x - 0.3) / 0.35) } else { 0.0 };
                 // The comb sweeps over two beats, fast enough to hear as a flanger.
@@ -1670,7 +1670,7 @@ mod tests {
     }
 
     #[test]
-    fn automix_envelopes_hold_then_exchange_at_sixty_five_percent() {
+    fn automix_envelopes_exchange_in_the_middle_without_a_dip() {
         use std::num::NonZero;
         let ones = || rodio::buffer::SamplesBuffer::new(NonZero::new(1).unwrap(), NonZero::new(1000).unwrap(), vec![1.0; 1000]);
         let status = Arc::new(AudioStatus::default());
@@ -1680,14 +1680,12 @@ mod tests {
         assert_eq!(outgoing.next(), Some(1.0));
         out.store(100 | AUTOMIX_FADE, Ordering::Relaxed);
         let (a, b): (Vec<f32>, Vec<f32>) = (0..100).map(|_| (incoming.next().unwrap(), outgoing.next().unwrap())).unzip();
-        // The outgoing song keeps the floor through the first third of the overlap.
-        assert_eq!(a[25], 0.0);
-        assert_eq!(b[25], 1.0);
-        // Then one mirrored swap, with no gap and no step at either end.
+        // No step at either end, and never much under one song's loudness in between.
+        assert!(a[0] < 0.01 && b[0] > 0.99 && a[99] > 0.99 && b[99] < 0.01);
         for (x, y) in a.iter().zip(&b) {
-            assert!((x + y - 1.0).abs() < 1e-4);
+            assert!(x * x + y * y > 0.99);
         }
-        assert!((a[65] - 0.5).abs() < 1e-4);
+        assert!((a[50] - b[50]).abs() < 1e-3);
         assert_eq!(incoming.next(), Some(1.0));
         assert_eq!(outgoing.next(), None);
     }

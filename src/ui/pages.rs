@@ -2772,14 +2772,14 @@ fn settings_head(app: &mut App, ui: &mut Ui) {
 }
 
 fn settings_body(app: &mut App, ui: &mut Ui, w: f32) {
-    const NAV_W: f32 = 168.0;
-    const GAP: f32 = 32.0;
     const ROW_H: f32 = 38.0;
+    let (nav_w, gap) = if w < 720.0 { (136.0, 22.0) } else { (168.0, 32.0) };
     let searching = !app.settings_search.trim().is_empty();
     let shown = (!searching).then_some(app.settings_tab);
     let update = app.updater.as_ref().is_some_and(|u| matches!(u.state(), crate::update::State::Ready { .. }));
     let mut pick = None;
-    if w < 720.0 {
+    // The parts stay at the side with the queue or the lyrics open next to them.
+    if w < 540.0 {
         ui.add_space(14.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
@@ -2794,7 +2794,7 @@ fn settings_body(app: &mut App, ui: &mut Ui, w: f32) {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let nav_h = ROW_H * SettingsTab::ALL.len() as f32;
-            let (slot, _) = ui.allocate_exact_size(vec2(NAV_W, nav_h + 26.0), Sense::hover());
+            let (slot, _) = ui.allocate_exact_size(vec2(nav_w, nav_h + 26.0), Sense::hover());
             // Stays in view while the cards scroll, unless the window is too low for it.
             let view = ui.clip_rect();
             let mut top = slot.top() + 26.0;
@@ -2802,7 +2802,7 @@ fn settings_body(app: &mut App, ui: &mut Ui, w: f32) {
                 top = top.max(view.top() + 66.0);
             }
             for (i, tab) in SettingsTab::ALL.into_iter().enumerate() {
-                let r = Rect::from_min_size(pos2(slot.left() - 12.0, top + i as f32 * ROW_H), vec2(NAV_W, ROW_H - 2.0));
+                let r = Rect::from_min_size(pos2(slot.left() - 12.0, top + i as f32 * ROW_H), vec2(nav_w, ROW_H - 2.0));
                 let resp = widgets::named(ui.interact(r, ui.scope_id().with(("settings-tab", i)), Sense::click()), tab.label()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 let on = shown == Some(tab);
                 let fill = if on { if theme::light() { 0.06 } else { 0.10 } } else { 0.05 * ui.ctx().animate_bool(resp.id.with("hover"), resp.hovered()) };
@@ -2816,9 +2816,9 @@ fn settings_body(app: &mut App, ui: &mut Ui, w: f32) {
                     pick = Some(tab);
                 }
             }
-            ui.add_space(GAP - 12.0);
+            ui.add_space(gap - 12.0);
             ui.vertical(|ui| {
-                ui.set_width(w - NAV_W - GAP + 12.0);
+                ui.set_width(w - nav_w - gap + 12.0);
                 ui.spacing_mut().item_spacing.x = 8.0;
                 settings_cards(app, ui);
             });

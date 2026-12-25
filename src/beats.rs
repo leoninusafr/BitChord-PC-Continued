@@ -501,8 +501,8 @@ const LONGEST: f32 = 19.0;
 
 /// Where the music stops, which is before the file does: fade-outs and silence aren't
 /// mixed over.
-fn music_end(s: &Study) -> Option<f32> {
-    let floor = typical(&s.tail)? - 9.0;
+fn music_end(s: &Study, drop: f32) -> Option<f32> {
+    let floor = typical(&s.tail)? - drop;
     Some((s.tail.from + s.tail.loud.iter().rposition(|l| *l > floor)? as f32 + 1.0).min(s.secs))
 }
 
@@ -539,7 +539,7 @@ pub fn plan(out: &Study, next: &Study, after: f32) -> Option<Plan> {
     if (speed - 1.0).abs() > BEND {
         return None;
     }
-    let end = music_end(out)?;
+    let end = music_end(out, 9.0)?;
     let bar = 240.0 / a.bpm;
     let bar_at = |t: f32| a.bar + ((t - a.bar) / bar).floor() * bar;
 
@@ -603,10 +603,13 @@ pub fn blend(out: &Study, next: &Study) -> Blend {
     // Two beats that don't meet are over quickly; calm songs may take a little longer.
     let sure = |p: &Part| p.grid.is_some_and(|g| g.sure());
     let len = if sure(&out.tail) && sure(&next.head) { 3.5 } else { 6.0 };
-    let end = music_end(out).unwrap_or(out.secs);
-    let silent = typical(&next.head).unwrap_or(0.0) - 30.0;
-    let in_at = next.head.loud.iter().position(|l| *l > silent).unwrap_or(0) as f32;
-    Blend { out_at: (end - len).max(0.0), in_at: if in_at < 20.0 { in_at } else { 0.0 }, len }
+    let end = music_end(out, 6.0).unwrap_or(out.secs);
+    let usual = typical(&next.head).unwrap_or(0.0);
+    let from = |drop: f32| next.head.loud.iter().position(|l| *l > usual - drop).unwrap_or(0) as f32;
+    // It has got going by the middle: one song's fade-out into the other's fade-in is a hole.
+    let (heard, going) = (from(30.0), from(9.0));
+    let in_at = if going <= 30.0 { heard.max((going - 0.4 * len).floor()) } else { heard };
+    Blend { out_at: (end - len).max(0.0), in_at: if in_at <= 30.0 { in_at } else { 0.0 }, len }
 }
 
 /// How well two keys go together, 0 to 1, by the Camelot wheel.
@@ -807,6 +810,13 @@ pub mod tests {
         a.tail.loud[86..].fill(-90.0);
         b.head.loud[..2].fill(-90.0);
         assert_eq!(blend(&a, &b), Blend { out_at: 192.5, in_at: 2.0, len: 3.5 });
+        // A fade-out and a slow start: neither is what's heard in the middle.
+        for i in 0..20 {
+            a.tail.loud[66 + i] = -12.0 - i as f32;
+            b.head.loud[i] = -32.0 + i as f32;
+        }
+        let m = blend(&a, &b);
+        assert!(m.out_at + m.len <= 183.0 && m.in_at + 0.5 * m.len >= 11.0, "{m:?}");
         b.head.grid = None;
         assert_eq!(blend(&a, &b).len, 6.0);
     }
