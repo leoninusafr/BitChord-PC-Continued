@@ -415,6 +415,16 @@ impl App {
                     self.prefetch_next();
                 }
             }
+            // Unless another page or album was opened meanwhile.
+            Resp::AlbumOf { id, album } => {
+                if self.album_pending.as_ref().is_some_and(|(song, page)| *song == id && *page == self.page) {
+                    self.album_pending = None;
+                    match album {
+                        Some(a) => self.go(Page::Album(a)),
+                        None => self.toast("This song isn't on an album"),
+                    }
+                }
+            }
             Resp::Station { ask, tracks } => self.station_in(ask, tracks),
             Resp::MadeWithAi(ids) => {
                 let gone = self.queue.drop_picked(&ids, self.active_station.is_some());

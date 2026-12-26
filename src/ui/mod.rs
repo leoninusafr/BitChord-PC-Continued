@@ -114,6 +114,8 @@ pub enum Action {
     ToggleShuffle,
     /// Click on a card: songs start a radio, everything else opens its page.
     Open(Target),
+    /// The page of the album a song is on.
+    OpenAlbumOf(Track),
     PlayNext(Track),
     Enqueue(Track),
     Radio(Track),
@@ -482,6 +484,8 @@ pub struct App {
     output_device: Option<(String, String)>,
     output_devices: Vec<crate::audio::OutputDevice>,
     radio_pending: bool,
+    /// The song whose album is being looked up to open it, and the page it was asked from.
+    album_pending: Option<(String, Page)>,
     seek_drag: Option<f32>,
 
     // visuals
@@ -952,6 +956,7 @@ impl App {
             restart_app: false,
             media_cover: Default::default(),
             radio_pending: false,
+            album_pending: None,
             seek_drag: None,
             art_key: None,
             next_art: None,

@@ -813,7 +813,27 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
     let tcolor = theme::text();
     let title = galley_wrapped(ui, &c.title, theme::semibold(14.5), tcolor, width, 2);
     let title_h = title.size().y;
-    ui.painter().galley(pos2(rect.left(), img.bottom() + 10.0), title, tcolor);
+    let title_at = pos2(rect.left(), img.bottom() + 10.0);
+    // A song's title opens its album; the rest of the card plays it.
+    let album_of = match &c.target {
+        Target::Song(t) if !t.id.starts_with("sp:") && !t.id.starts_with("spotify:") => Some(t),
+        _ => None,
+    };
+    if let Some(t) = album_of {
+        let link = ui.interact(Rect::from_min_size(title_at, title.size()), resp.id.with("album"), Sense::click());
+        let link = named(link, &format!("Album of {}", c.title)).on_hover_cursor(egui::CursorIcon::PointingHand);
+        if link.hovered() {
+            for row in &title.rows {
+                let r = row.rect().translate(title_at.to_vec2());
+                ui.painter().hline(r.x_range(), r.bottom() - 1.0, egui::Stroke::new(1.0, tcolor));
+            }
+        }
+        if link.clicked() {
+            acts.push(Action::OpenAlbumOf(t.clone()));
+        }
+        egui::Popup::context_menu(&link).show(|ui| card_menu_contents(ui, c, liked, acts));
+    }
+    ui.painter().galley(title_at, title, tcolor);
     let sub_y = img.bottom() + 14.0 + title_h;
     linked_text(ui, pos2(rect.left(), sub_y), &c.subtitle, &c.links, theme::regular(13.0), theme::text_dim(), width, acts);
     // Right-click anywhere on the card opens the options menu (Spotify style, clean look without 3-dots button)
@@ -826,7 +846,9 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
             t => acts.push(Action::PlayCollection(t.clone(), false)),
         }
     } else if resp.clicked() {
-        acts.push(Action::Open(c.target.clone()));
+        // The playing song isn't started over.
+        let on = active.is_some() && matches!(c.target, Target::Song(_));
+        acts.push(if on { Action::TogglePlay } else { Action::Open(c.target.clone()) });
     }
 }
 
@@ -1074,7 +1096,7 @@ impl NowPlaying {
 pub fn active_state(ui: &Ui, target: &Target) -> Option<bool> {
     let np = ui.ctx().data(|d| d.get_temp::<NowPlaying>(NowPlaying::id()))?;
     let hit = match target {
-        Target::Song(t) => np.source.is_none() && np.song.as_deref() == Some(t.id.as_str()),
+        Target::Song(t) => np.song.as_deref() == Some(t.id.as_str()),
         t => np.source.as_ref() == Some(t),
     };
     hit.then_some(np.playing)

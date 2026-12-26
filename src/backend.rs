@@ -72,6 +72,8 @@ pub enum Req {
     /// Radio seeded from a track (`seed`, its id); appended to the queue. `song_of`: the
     /// track, when it's a music video to play as its song: the song's radio is asked for.
     Radio { seed: String, song_of: Option<Track> },
+    /// The album a song is on, for one listed without it.
+    AlbumOf(Track),
     /// Fetch song recommendations for a user playlist without modifying the playback queue.
     RecommendPlaylist { playlist_id: String, seed: String },
     /// More songs for a station, in the style of its `seeds`; `start`: it begins with them.
@@ -149,6 +151,7 @@ impl Req {
             Req::Radio { .. } => "Loading radio",
             Req::Station { .. } => "Loading station",
             Req::StationSearch(_) => "Search",
+            Req::AlbumOf(_) => "Opening album",
             Req::RecommendPlaylist { .. } => "Loading recommendations",
             Req::PlayCollection { .. } => "Playback",
             Req::Play { .. } => "Playback",
@@ -305,6 +308,8 @@ pub enum Resp {
     /// A signature for an artist, already whitened for the header.
     ArtistSignature { key: String, signature: Option<crate::artist_signature::Signature> },
     Radio { seed: String, tracks: Vec<Track> },
+    /// The album of the song `id`, if it has one.
+    AlbumOf { id: String, album: Option<String> },
     Station { ask: u64, tracks: Vec<Track> },
     /// Songs that turned out to be made with AI.
     MadeWithAi(Vec<String>),
@@ -1069,6 +1074,16 @@ impl Backend {
                     }
                     self.without_ai(&mut tracks, 0).await;
                     Resp::Radio { seed, tracks }
+                }
+                Req::AlbumOf(track) => {
+                    let song = self.song_version(&track.id, Some(&track), PREFETCH_SONG_WAIT).await;
+                    let from = song.as_ref().map_or(&track.id, |s| &s.id);
+                    let known = song.as_ref().and_then(|s| s.album.as_ref()).and_then(|a| a.id.clone());
+                    let album = match known {
+                        Some(a) => Some(a),
+                        None => ytm::album_of(api, from, me).await?,
+                    };
+                    Resp::AlbumOf { id: track.id, album }
                 }
                 Req::Station { ask, seeds, blocked, queued, recent, start } => {
                     let turn = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as usize).unwrap_or(0);

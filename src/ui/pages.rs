@@ -1346,6 +1346,7 @@ fn top_result(ui: &mut Ui, c: &Card, pick: bool, acts: &mut Vec<Action>) {
         } else if resp.clicked() {
             acts.push(match &c.target {
                 Target::Song(t) if pick => Action::TransferPick(t.clone()),
+                Target::Song(_) if active.is_some() => Action::TogglePlay,
                 t => Action::Open(t.clone()),
             });
         }

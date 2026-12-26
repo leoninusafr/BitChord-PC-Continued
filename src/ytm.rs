@@ -743,6 +743,17 @@ pub async fn radio(api: &Api, video_id: &str, auth: bool, limit: usize) -> anyho
     Ok(radio_tracks(&items).cloned().collect())
 }
 
+/// The album a song is on. Its radio may open with another recording of it, so the song
+/// itself is asked for.
+pub async fn album_of(api: &Api, video_id: &str, auth: bool) -> anyhow::Result<Option<String>> {
+    let body = json!({ "videoId": video_id, "enablePersistentPlaylistPanel": true, "isAudioOnly": true });
+    let v = api.call("next", body, auth).await?;
+    let panel = &v["contents"]["singleColumnMusicWatchNextResultsRenderer"]["tabbedRenderer"]["watchNextTabbedResultsRenderer"]["tabs"][0]
+        ["tabRenderer"]["content"]["musicQueueRenderer"]["content"]["playlistPanelRenderer"];
+    let song = panel_page(panel).0.into_iter().map(|(t, _)| t).find(|t| t.id == video_id);
+    Ok(song.and_then(|t| t.album).and_then(|a| a.id))
+}
+
 /// A radio's songs, without its videos (`is_video`); all of it when it's videos only.
 fn radio_tracks(items: &[(Track, bool)]) -> impl Iterator<Item = &Track> {
     let songs = items.iter().any(|(_, video)| !video);

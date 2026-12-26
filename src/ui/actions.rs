@@ -609,6 +609,13 @@ impl App {
                 }
             }
             Action::Open(Target::Album(id)) => self.go(Page::Album(id)),
+            Action::OpenAlbumOf(t) => match t.album.as_ref().and_then(|a| a.id.clone()) {
+                Some(id) => self.go(Page::Album(id)),
+                None => {
+                    self.album_pending = Some((t.id.clone(), self.page.clone()));
+                    self.backend.request(Req::AlbumOf(t));
+                }
+            },
             Action::Open(Target::Playlist(id)) => {
                 if let Some(sp_id) = id.strip_prefix("sp:") {
                     let entry = {
